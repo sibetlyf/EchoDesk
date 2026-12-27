@@ -57,9 +57,10 @@ with tempfile.TemporaryDirectory() as tmp,pa.PyAudio() as audio:
   launch()
   k=wait(lambda:next((r['key'] for r in api_call('running') if r['name']==fixture.name.lower() and Path(r['path'])==fixture),None))
   api_call('watch',dict(grace=15))
+  began=time.monotonic()
   api_call('watch',dict(key=k,mode='auto',consent=True,system=loop['index']))
   mid=wait(lambda:api_call('pulse')['mid'])
-  print('auto started',flush=True)
+  print('auto started',round(time.monotonic()-began,3),'seconds',flush=True)
   play(np.zeros(rate//3));play(src[:rate*8]);play(np.zeros(rate))
   leave()
   wait(lambda:api_call('pulse')['waiting'])
@@ -81,6 +82,10 @@ with tempfile.TemporaryDirectory() as tmp,pa.PyAudio() as audio:
   assert len(data['meetings'])==1 and events==['start','suspend','resume','suspend','finish']
   assert '公园' in text and ('电影' in text or '读书' in text)
   assert data['notes']
+  info=api_call('review/'+mid)['revision']
+  import json
+  assert info and info['progress']==100 and json.loads(info['proposal']),info and info['detail']
+  print('second pass',info['phase'],len(json.loads(info['original'])),len(json.loads(info['proposal'])),flush=True)
   print('WASAPI PASS',flush=True)
  finally:
   leave()

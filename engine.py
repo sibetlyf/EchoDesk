@@ -38,7 +38,7 @@ DEFAULTS = dict(
     asr="sensevoice",
     dictationAsr="sensevoice",
     threshold=0.52,
-    agent=True,
+    agent=True,styleLocal=False,reviewAudio=True,reviewAsr='',agendaCapture=True,
     hotkeys=False,
     diarize=True,
     goal="核对决策，跟进负责人、期限与风险",
@@ -85,6 +85,7 @@ def configure(c, data, save):
         raise ValueError("请选择模型提供商")
     import model_store
 
+    if cfg["reviewAsr"] and cfg["reviewAsr"]!=old["reviewAsr"] and not model_store.ready(cfg["reviewAsr"]):raise ValueError("请先安装所选会后复核模型")
     for name in ("asr", "dictationAsr"):
         if not isinstance(cfg[name], str) or (cfg[name] not in ("sensevoice",*model_store.CATALOG)) or (cfg[name]!=old[name] and not model_store.ready(cfg[name])):
             raise ValueError("请先下载并校验所选语音模型")

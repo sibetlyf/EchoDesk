@@ -5,6 +5,8 @@
     "build": "esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js"
   },
   "dependencies": {
+    "@a2ui/react": "0.17.3",
+    "@a2ui/web_core": "0.19.1",
     "clsx": "2.1.1",
     "dompurify": "^3.5.2",
     "gridstack": "^12.6.0",

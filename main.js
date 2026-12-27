@@ -85,7 +85,7 @@ function popup(title,content){
 }
 function listItems(items){
  return items.map(i=>'<article><div class="row between"><span class="tag">'+i.kind+'</span><small>'+i.state+'</small></div><p>'+escapeText(i.text)+'</p>'+
- (i.kind==='待办'?'<p class="muted">'+escapeText(i.owner||'负责人待定')+' · '+escapeText(i.due||'期限待定')+'</p>':'')+
+ (i.progress?'<p class="tag">会议提及 · '+escapeText(i.progress)+'</p>':'')+(i.kind==='待办'?'<p class="muted">'+escapeText(i.owner||'负责人待定')+' · '+escapeText(i.due||'期限待定')+'</p>':'')+
  '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button('期限变更 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+button('编辑','edit',i.id)+
  (i.state==='待核对'?button('确认','confirm',i.id,'primary'):i.kind==='待办'&&i.state!=='已忽略'?button(i.state==='已完成'?'重新打开':'完成','done',i.id):'')+'</div></div></article>').join('')
 }
@@ -93,7 +93,7 @@ function board(){
  const items=state.items.filter(i=>filter==='已忽略'?i.state==='已忽略':i.state!=='已忽略'&&(filter==='全部'||i.kind===filter||i.state===filter))
  return heading('工作台',state.meetings.length+' 场会议 · '+state.items.filter(i=>i.state==='待核对').length+' 条待核对',button('导入会议','new','','primary'))+
  '<div class="row tabs">'+['全部',...kinds,'已完成','已忽略'].map(t=>button(t,'filter',t,filter===t?'selected':'')).join('')+'</div>'+
- '<div class="split"><section>'+(listItems(items)||empty('暂无条目。新建会议后，提取结果会自动出现在这里。'))+'</section><section><h2>最近会议</h2>'+libraryCards(state.meetings.slice(0,5))+'</section></div>'
+ signalView(4)+'<div class="split"><section>'+(listItems(items)||empty('暂无条目。新建会议后，提取结果会自动出现在这里。'))+'</section><section><h2>最近会议</h2>'+libraryCards(state.meetings.slice(0,5))+'</section></div>'
 }
 function libraryCards(list){
  return list.map(m=>'<article><div class="row between"><small>'+m.created+'</small><span class="tag">'+m.status+'</span></div><h2>'+escapeText(m.title)+'</h2><div class="row between"><small>'+state.items.filter(i=>i.m===m.id&&i.state!=='已忽略').length+' 条提取结果</small>'+button('打开会议 →','meeting',m.id,'link')+'</div></article>').join('')||empty('还没有会议')
@@ -103,7 +103,7 @@ function meeting(){
  if(!m)return empty('未找到会议')
  return '<div id="meeting-header"></div>'+
  (m.error?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
- (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
  '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div id="lines"></div></section>'+
@@ -178,9 +178,9 @@ function showPane(name){
 }
 function notePage(){
  const note=editingNote
- return heading('笔记','私人笔记 · 本机存储',button('新建笔记','newNote','','primary'))+
+ return heading('笔记','私人笔记 · 本机存储',button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
  '<div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
- (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small>':empty('选择或新建一条笔记'))+'</section></div>'
+ (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('预览与导出','showOffice')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small>':empty('选择或新建一条笔记'))+'</section></div>'
 }
 let noteRange12=null
 function noteList(q){
@@ -205,8 +205,8 @@ function settingsPage(){
  const input=(label,key,type='text')=>'<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+escapeText(c[key])+'"></label>'
  return heading('设置','模型、音频设备与自动化',button('测试连接','testConfig')+button('保存设置','saveConfig','','primary'))+
  '<div class="configTabs">'+['模型','音频与声纹','自动化与快捷键'].map((v,i)=>button(v,'configTab',i)).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="grid" data-tab="0"><article id="packs12"></article><div class="providers12"><div id="model-center"></div><article><h2>语言模型</h2><label>服务<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['compatible','自定义 · OpenAI 兼容'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom">'+input('接口地址','endpoint')+input('模型名称','model')+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div>'+check('allowRemote','允许向此远程接口发送所需会议内容与问题',false)+'</div><p class="muted" id="modelHint"></p><div id="llm-store"></div><details><summary>查看本机服务与语音组件</summary><div id="inventory">检查中…</div></details></article>'+
- '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','散会后自动整理纪要',c.agent)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
- '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden><article><h2>语音与声纹</h2><details '+(c.cloudAudio?'open':'')+'><summary>会议语音转写 · '+(c.cloudAudio?'云端':'本地')+'</summary>'+check('cloudAudio','改用兼容 Audio Transcriptions 的云服务',c.cloudAudio)+input('完整接口地址（HTTPS，含 /audio/transcriptions）','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。顶部测试连接只测试语言模型。</small></details><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
+ '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
+ '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden><article><h2>语音与声纹</h2><details '+(c.cloudAudio?'open':'')+'><summary>会议语音转写 · '+(c.cloudAudio?'云端':'本地')+'</summary>'+check('cloudAudio','改用兼容 Audio Transcriptions 的云服务',c.cloudAudio)+input('完整接口地址（HTTPS，含 /audio/transcriptions）','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。顶部测试连接只测试语言模型。</small></details><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
 }
 let configTab='0'
 function switchConfig(id){
@@ -247,6 +247,11 @@ async function saveConfig(test){
   if($('connection'))$('connection').textContent=result.message
  }catch(e){if($('connection'))$('connection').textContent=e.message}
 }
+function signalView(limit=3){
+ const cards=state.signals||[]
+ if(!cards.length)return ''
+ return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
+}
 function roomPanel(){
  const m=current()
  const report=state.reports.find(r=>r.mid===mid)
@@ -258,14 +263,16 @@ function roomPanel(){
   if(!entries.length)return ''
   return '<h3>'+kind+' · '+entries.length+'</h3>'+entries.slice(0,4).map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+' '+button('原文 ↗','locate',i.line,'link')+'</p>').join('')
  }).join('')
+ const latest=state.suggestions?.[0]
  const missing=tasks.filter(t=>!t.due||!t.owner)
  const prompts=missing.map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
- return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
+ return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
  (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
+ signalView()+ (latest&&!state.paused?'<article class="suggestion12"><div class="row between"><small>'+escapeText(latest.source)+'</small>'+button('查看提问','hit',mid+':'+latest.line,'link')+'</div><strong>'+escapeText(latest.text)+'</strong><p>'+escapeText(latest.answer)+'</p><small>'+escapeText(latest.phase+' · '+latest.reason)+'</small>'+button('回复设置','coLive',mid,'link')+'</article>':'')+
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
- '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('朗读','speak'):'')+'</div></div>'+
+ '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
  '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
  '<div class="row" data-pane="private">'+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
 }
@@ -409,10 +416,12 @@ async function refresh(full=true){
  if(full||!old){render();return}
  if(page==='meeting'){
   if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||JSON.stringify(old.reports)!==JSON.stringify(state.reports)){render();return}
+  if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
+  if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
   if($('joinStatus'))$('joinStatus').textContent=state.joinStatus||''
   if($('partial'))partialView(state.partial)
   if(JSON.stringify(old.messages)!==JSON.stringify(state.messages)&&$('thread'))$('thread').innerHTML=threadView()
-  if((old.lines.length!==state.lines.length||JSON.stringify(old.followups)!==JSON.stringify(state.followups)||JSON.stringify(old.items)!==JSON.stringify(state.items))&&$('agentPanel')){
+  if((JSON.stringify(old.signals)!==JSON.stringify(state.signals)||JSON.stringify(old.suggestions)!==JSON.stringify(state.suggestions)||old.lines.length!==state.lines.length||JSON.stringify(old.followups)!==JSON.stringify(state.followups)||JSON.stringify(old.items)!==JSON.stringify(state.items))&&$('agentPanel')){
    const temp=document.createElement('div')
    temp.innerHTML=roomPanel()
    $('agentPanel').firstElementChild.replaceWith(temp.firstElementChild)
@@ -537,7 +546,7 @@ async function record(b){
  processor.onaudioprocess=e=>parts.push(e.inputBuffer.getChannelData(0).slice())
  ctx.createMediaStreamSource(stream).connect(processor)
  processor.connect(ctx.destination)
- recorder={ctx,stream,processor,parts,timeout:setTimeout(()=>stopRecord(true),90000)}
+ recorder={ctx,stream,processor,parts,timeout:setTimeout(()=>stopRecord(true),$('ownConsent')?14800:90000)}
  b.textContent='停止录制'
  $('recordState').textContent='录制中'
 }
@@ -732,7 +741,7 @@ async function poll(){
 }
 document.addEventListener('submit',e=>e.preventDefault())
 window.addEventListener('beforeunload',e=>{if(dirty||(noteDraft!==null&&noteDraft!==current()?.note)){e.preventDefault();e.returnValue=''}})
-extension({json,go,popup,notify,button,escapeText,refresh,devicesView,read:()=>({page,mid,state}),render,showPane})
+extension({act,saveNote,openCopy:async doc=>{await saveNote();const saved=await json('notes',doc);state.notes.unshift(saved);dialog.close();await act('openNote',String(saved.id))},openHit:id=>act('hit',id),binary:api,ownAudio:()=>voiceFile,resetAudio:()=>{stopRecord(false);voiceFile=null},json,go,popup,notify,button,escapeText,refresh,devicesView,read:()=>({page,mid,state}),render,showPane})
 setInterval(pulse,320)
 poll()
 

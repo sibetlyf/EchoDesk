@@ -37,7 +37,7 @@ function Tasks({items}){
  let list=items.filter(t=>t.kind==='待办'&&t.state!=='已忽略').sort((a,b)=>(a.state==='已完成')-(b.state==='已完成'))
  let n=list.filter(t=>t.state==='已完成').length,p=list.length?Math.round(n/list.length*100):0
  return <><div className="progress11"><strong>{p}%</strong><div><i style={{width:p+'%'}}/></div><small>{n} / {list.length} 已完成</small></div>
- {list.length?<div className="scrollJobs">{list.map(i=><div key={i.id} className={'job11 '+(i.state==='已完成'?'checked':'')}><button aria-label={(i.state==='已完成'?'重新打开':'完成')+i.text} title={i.state==='已完成'?'重新打开':'标记完成'} data-action="done" data-id={i.id}>{i.state==='已完成'?<SquareCheck/>:<Square/>}</button><button title={i.text} data-action="source" data-id={i.id}>{i.text}</button><small>{i.due||i.owner||i.state}</small></div>)}</div>:<p className="placeholder">会后提取的待办会显示在这里。</p>}
+ {list.length?<div className="scrollJobs">{list.map(i=><div key={i.id} className={'job11 '+(i.state==='已完成'?'checked':'')}><button aria-label={(i.state==='已完成'?'重新打开':'完成')+i.text} title={i.state==='已完成'?'重新打开':'标记完成'} data-action="done" data-id={i.id}>{i.state==='已完成'?<SquareCheck/>:<Square/>}</button><button title={i.text} data-action="source" data-id={i.id}>{i.text}</button><small>{i.state==='已完成'?i.state:i.progress||i.due||i.owner||i.state}</small></div>)}</div>:<p className="placeholder">会后提取的待办会显示在这里。</p>}
  <div className="foot11">{button('board','进度与计划',ArrowUpRight)}{button('board','全部 '+list.length+' 项',ChevronRight)}</div></>
 }
 function Pad(){

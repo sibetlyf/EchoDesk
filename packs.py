@@ -4,7 +4,7 @@ import hashlib,json,shutil,threading,tempfile,tarfile,zipfile,requests
 import model_store
 specs=json.loads((ROOT/'optional.json').read_text('utf8'))
 specs['vad']={'vad.onnx':specs['speech']['vad.onnx']}
-names={'speech':'普通话与多语转写 · SenseVoice + VAD','people':'声纹与多人分离 · CAM++ + Pyannote','qwen':'本地纪要与问答 · Qwen 2.5 1.5B','whisper':'备用转写 · Whisper Tiny','vad':'单独下载语音断句 · VAD'}
+names={'voice':'本人授权拟声 · ZipVoice 中英双语','speech':'普通话与多语转写 · SenseVoice + VAD','people':'声纹与多人分离 · CAM++ + Pyannote','qwen':'本地纪要与问答 · Qwen 2.5 1.5B','whisper':'备用转写 · Whisper Tiny','vad':'单独下载语音断句 · VAD'}
 hf='https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/'
 gh='https://github.com/k2-fsa/sherpa-onnx/releases/download/'
 urls={

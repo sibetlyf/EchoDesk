@@ -14,6 +14,7 @@ from speech import (
 )
 from analysis_engine import facts, search, related_action
 import engine
+import copilot, personal_voice, io, review, json, hashlib, radar
 import cloud_audio
 import model_store
 import llm_store
@@ -61,6 +62,7 @@ def db():
 
 
 agent = engine.Agent(db)
+live = copilot.Assistant(db,lambda:current)
 agent_enabled = False
 
 
@@ -88,6 +90,9 @@ def init():
           where status in ('转写中','录制中','已暂停','收尾中');
         """)
         engine.setup(c)
+        copilot.schema(c)
+        review.setup(c)
+        radar.schema(c)
         briefcase.setup(c)
         callwatch.setup(c)
         surfaces.schema(c)
@@ -139,7 +144,7 @@ def audio_path(mid, track):
 
 
 def add_line(
-    mid, track, start, stop, text, vector=None, speaker="", connection=None, bank=None
+    mid, track, start, stop, text, vector=None, speaker="", connection=None, bank=None, replace_id=None
 ):
     if not text.strip():
         return
@@ -152,12 +157,17 @@ def add_line(
             else (None, None)
         )
         speaker = speaker or name or (bank.assign(vector) if bank else "")
-        key = c.execute(
-            "insert into lines(m,track,start,stop,speaker,score,text) values (?,?,?,?,?,?,?)",
-            (mid, track, start, stop, speaker, score, text.strip()),
-        ).lastrowid
+        if replace_id is not None:
+            if not c.execute("update lines set start=?,stop=?,speaker=?,text=? where m=? and id=? and track=?",
+                (start,stop,speaker,text.strip(),mid,replace_id,track)).rowcount:raise ValueError('原文已变化')
+            key=replace_id
+        else:
+            key = c.execute(
+                "insert into lines(m,track,start,stop,speaker,score,text) values (?,?,?,?,?,?,?)",
+                (mid, track, start, stop, speaker, score, text.strip()),
+            ).lastrowid
         for kind, content, owner, due in facts(
-            text, "" if speaker.startswith("发言人 ") else speaker
+            text, "" if speaker.startswith("发言人 ") or speaker=="未识别" else speaker
         ):
             if (
                 kind in ("待办", "风险与未决")
@@ -169,10 +179,21 @@ def add_line(
                 "insert or ignore into items(line,kind,text,owner,due) values(?,?,?,?,?)",
                 (key, kind, content, owner, due),
             )
+        if replace_id is not None:
+            c.execute("delete from signal_cards where line=? and hidden=0",(key,))
+        phase=c.execute("select status from meetings where id=?",(mid,)).fetchone()[0]
+        c.execute("savepoint local_routing")
+        try:
+            radar.route(c,mid,key,speaker,text,phase in ('准备中','录制中','已暂停','收尾中'))
+        except Exception:
+            c.execute("rollback to local_routing")
+            briefcase.event(c,mid,'联动失败','原话已保存 · '+str(key))
+        finally:c.execute("release local_routing")
         return key
 
 
 def status(mid, value, error=""):
+    if value!="录制中":live.cancel(mid)
     with db() as c:
         c.execute(
             "update meetings set status=?,error=? where id=?", (value, error, mid)
@@ -181,6 +202,8 @@ def status(mid, value, error=""):
     if value == "已整理" and agent_enabled:
         agent.schedule(mid)
 
+
+second_pass=review.Review(db,profiles,audio_path,add_line,status,lambda:bool(current and not current.stop.is_set()))
 
 def decode(mid, track, offset, chunk, bank, cfg):
     if cfg.get('cloudAudio'):
@@ -191,7 +214,7 @@ def decode(mid, track, offset, chunk, bank, cfg):
     for start, samples in turns:
         text = cloud_audio.transcribe(samples,cfg) if cfg.get("cloudAudio") else transcribe(samples, cfg["language"], cfg["dictionary"], cfg["asr"])
         if text:
-            add_line(
+            key=add_line(
                 mid,
                 track,
                 offset + start,
@@ -200,6 +223,9 @@ def decode(mid, track, offset, chunk, bank, cfg):
                 embedding(samples),
                 bank=bank,
             )
+            if track=='system' and current and current.mid==mid:
+                lag=max(0,(current.frames.get(track,0)-offset-start-len(samples))/RATE)
+                live.submit(mid,key,lag)
 
 
 def convert(upload, dest):
@@ -251,6 +277,12 @@ def devices():
 def require_speech(cfg):
     if not (model_store.BASE/'vad.onnx').is_file() or (not cfg.get('cloudAudio') and not model_store.ready(cfg['asr'])):
         raise ValueError('尚未安装所选转写或断句模型，请在设置 → 离线组件下载或导入语音包')
+
+def partial_due(end,step,elapsed=None):
+    # Early feedback, then less redundant decoding as the context grows.
+    elapsed=end if elapsed is None else elapsed
+    stride=RATE//2 if elapsed<=RATE*1.5 else RATE
+    return end//stride!=(end-step)//stride
 
 class Capture:
     def __init__(self, mid, selected):
@@ -341,7 +373,7 @@ class Capture:
         finally:self.recovering.pop(track,None)
 
     def read(self, stream, track, rate, channels):
-        vad = detector()
+        vad = detector(.38)
         base = 0
         was_paused = False
         try:
@@ -353,7 +385,7 @@ class Capture:
                         raw = stream.read(rate // 10, exception_on_overflow=False)
                     except (OSError, IOError):
                         self.enqueue(vad,track,base,True)
-                        vad=detector()
+                        vad=detector(.38)
                         base=output.tell()
                         stream=self.reopen(stream,track,rate,channels)
                         if stream is None:break
@@ -361,7 +393,7 @@ class Capture:
                     paused = self.paused.is_set()
                     if paused and not was_paused:
                         self.enqueue(vad, track, base, True)
-                        vad = detector()
+                        vad = detector(.38)
                         base = output.tell()
                     was_paused = paused
                     if paused:
@@ -376,13 +408,12 @@ class Capture:
                     self.frames[track] = output.tell()
                     vad.accept_waveform(samples)
                     self.enqueue(vad, track, base, False)
-                    if not self.cfg.get("cloudAudio") and vad.is_speech_detected() and output.tell() // (RATE * 0.68) != (
-                        output.tell() - len(samples)
-                    ) // (RATE * 0.68):
+                    if not self.cfg.get("cloudAudio") and vad.is_speech_detected() and self.work.empty() and partial_due(
+                        output.tell(),len(samples),output.tell()-base-vad.current_segment.start):
                         candidate = np.array(
                             vad.current_segment.samples, dtype="float32"
                         )
-                        if len(candidate) > RATE // 2:
+                        if len(candidate) > int(RATE * .35):
                             self.pending[track] = (
                                 self.generation.get(track, 0),
                                 candidate,
@@ -427,7 +458,7 @@ class Capture:
                         ):
                             self.partial[track] = text
                         continue
-                    job = self.work.get(timeout=0.1)
+                    job = self.work.get(timeout=0.035)
                 except queue.Empty:
                     continue
                 decode(self.mid, *job, self.bank, self.cfg)
@@ -440,12 +471,13 @@ class Capture:
                     reader.join()
             with guard:
                 self.close()
-                status(
-                    self.mid,
-                    "已中断" if self.errors else "已整理",
-                    " ".join(self.errors),
-                )
                 current = None
+                if not self.errors and agent_enabled:
+                    try:
+                        if second_pass.start(self.mid,manual=False):return
+                    except Exception:
+                        with db() as c:briefcase.event(c,self.mid,'复核未启动','已保留实时稿')
+                status(self.mid,"已中断" if self.errors else "已整理"," ".join(self.errors))
 
 
 @app.before_request
@@ -600,7 +632,8 @@ def list_devices():
         return jsonify(devices())
 
 
-ITEMS = """select i.*,l.m,l.start,l.track,m.title from items i
+ITEMS = """select i.*,l.m,l.start,l.track,m.title,
+             (select value from signal_cards sc where sc.target=i.id and sc.hidden=0 order by sc.id desc limit 1) progress from items i
            join lines l on i.line=l.id join meetings m on m.id=l.m """
 
 
@@ -624,6 +657,10 @@ def state():
         )
         return jsonify(
             recording=recording,
+            signals=radar.cards(c,mid) if cfg["agent"] else [],
+            revision=rows(c,"select phase,progress,detail,source from rereads where mid=?",(mid,)),
+            suggestions=rows(c,"""select j.*,l.text from live_jobs j join lines l on l.id=j.line
+                where l.m=? order by j.line desc limit 1""",(mid,)) if mid and cfg['agent'] else [],
             model=cfg["model"] if cfg["provider"]!="rules" else "",
             shared=[r[0] for r in c.execute('select nid from library')],
             audioReady=(cfg.get("cloudAudio") or model_store.ready(cfg["asr"])) and (model_store.BASE/"vad.onnx").is_file(),
@@ -785,6 +822,7 @@ def rematch(mid):
         if profiles(c) != known:
             raise ValueError("声纹库已变化，请重新识别")
         for name, score, line in result:
+            if c.execute("select 1 from fixed_names where line=?",(line["id"],)).fetchone():continue
             c.execute(
                 "update lines set speaker=?, score=? where id=? and m=?",
                 (name, score, line["id"], mid),
@@ -803,6 +841,55 @@ def rematch(mid):
         total=len(result),
     )
 
+
+def profile_stamp(c):
+    return hashlib.sha256(b''.join(bytes(r['vector'])+r['name'].encode() for r in profiles(c))).hexdigest()
+
+@app.route('/api/review/<mid>',methods=['POST','GET'])
+def review_audio(mid):
+    if request.method=='GET':
+        with db() as c:
+            row=c.execute('select * from rereads where mid=?',(mid,)).fetchone()
+            return jsonify(stamp=engine.snapshot(c,mid),tracks=[t for t in review.tracks if audio_path(mid,t).is_file()],
+              lines=rows(c,'select * from lines where m=? order by start,id',(mid,)),
+              revision=dict(row) if row else None)
+    if request.content_length and request.content_length>25*1024**2:raise ValueError('识别结果文件过大')
+    d=request.json
+    if d['op']=='start':
+        second_pass.start(mid,d.get('result'),d.get('track'))
+        return jsonify(ok=True)
+    with db() as c:
+        c.execute('begin immediate')
+        if not c.execute("select 1 from meetings where id=? and status='已整理'",(mid,)).fetchone():raise ValueError('请在复核结束后操作')
+        if d.get('stamp')!=engine.snapshot(c,mid):raise ValueError('会议已更新，请重新打开')
+        if d['op']=='adopt':
+            row=c.execute("select * from rereads where mid=? and phase='待核对'",(mid,)).fetchone()
+            if not row or not row['proposal']:raise ValueError('没有可采用的候选稿')
+            if row['basis']!=engine.snapshot(c,mid)+profile_stamp(c):raise ValueError('声纹或原稿已变更，请重新复核')
+            proposal=json.loads(row['proposal'])
+            original=rows(c,'select * from lines where m=? order by start,id',(mid,))
+            ok,detail=review.reconcile(c,mid,original,proposal,add_line,True)
+            if not ok:raise ValueError(detail)
+            c.execute("update rereads set phase='已采用',detail=?,proposal=? where mid=?",(detail,json.dumps(proposal,ensure_ascii=False),mid))
+        elif d['op']=='name':
+            name=d.get('name','').strip()
+            if not 1<=len(name)<=35 or any(k in name for k in '\r\n|'):raise ValueError('请填写有效的姓名')
+            line=c.execute('select * from lines where m=? and id=?',(mid,d['line'])).fetchone()
+            if not line:raise ValueError('找不到原话')
+            selected=[line]
+            if d.get('group') and line['speaker'].startswith('发言人 '):
+                selected=c.execute('select * from lines where m=? and track=? and speaker=?',(mid,line['track'],line['speaker'])).fetchall()
+            for v in selected:
+                c.execute('insert or ignore into fixed_names values(?)',(v['id'],))
+                c.execute('update lines set speaker=?,score=null where id=?',(name,v['id']))
+                for k,txt,owner,_ in facts(v['text'],name):
+                    if k=='待办' and owner==name:
+                        c.execute("""update items set owner=? where line=? and kind='待办' and text=? and state='待核对'
+                         and id not in (select id from human_items) and owner in ('',?)""",(name,v['id'],txt,v['speaker']))
+            briefcase.event(c,mid,'人工标注',str(len(selected))+' 段，仅本场有效')
+        else:abort(404)
+    if agent_enabled:agent.schedule(mid,True)
+    return jsonify(ok=True)
 
 @app.post("/api/rematch/<mid>")
 def match_meeting(mid):
@@ -883,8 +970,36 @@ def edit_item(key):
             "update items set text=?,owner=?,due=?,state=? where id=?",
             (data["text"], data["owner"], data["due"], data["state"], key),
         )
+        c.execute("insert or ignore into human_items select id from items where id=?",(key,))
     return jsonify(ok=True)
 
+
+@app.post('/api/signals/<int:key>')
+def signal_action(key):
+    d=request.json
+    with db() as c:
+        c.execute('begin immediate')
+        card=c.execute("select * from signal_cards where id=? and hidden=0",(key,)).fetchone()
+        if not card:raise ValueError('建议已经处理或原文已更新')
+        if d['op']=='save':
+            if card['kind'] not in ('日程建议','日程冲突'):raise ValueError('该建议不是日程')
+            title=d['title'].strip()[:100]
+            due=datetime.fromisoformat(d['due'])
+            if not title or due<=datetime.now():raise ValueError('请输入标题和将来的日期时间')
+            stamp=due.isoformat(timespec='seconds')
+            if c.execute("select 1 from calendar where state in ('已计划','会议提及') and abs(strftime('%s',due)-strftime('%s',?))<1800",(stamp,)).fetchone():raise ValueError('前后半小时内已有日程，请核对冲突')
+            event=c.execute("insert into calendar(title,due,url,state,auto,mid) values(?,?,'','会议提及',0,?)",(title,stamp,card['mid'])).lastrowid
+            c.execute("insert into event_origin values(?,?,?)",(event,card['mid'],card['line']))
+            c.execute("update signal_cards set kind='日程',label=?,value=?,event=? where id=?",(title,stamp,event,key))
+        elif d['op']=='hide':
+            if card['event']:c.execute("update calendar set state='已取消' where id=? and state='会议提及'",(card['event'],))
+            c.execute("update signal_cards set hidden=1 where id=?",(key,))
+        elif d['op']=='link':
+            if card['kind'] not in ('任务进度','进度待关联') or not c.execute("select 1 from items where id=? and kind='待办' and state!='已忽略'",(d['target'],)).fetchone():raise ValueError('请选择有效任务')
+            c.execute("update signal_cards set kind='任务进度',target=?,label=(select text from items where id=?) where id=?",(d['target'],d['target'],key))
+            c.execute("insert or ignore into human_items values(?)",(d['target'],))
+        else:abort(404)
+    return jsonify(ok=True)
 
 @app.get("/api/audio/<mid>/<track>")
 def play(mid, track):
@@ -1020,7 +1135,7 @@ def calendar():
             data = request.json
             if "cancel" in data:
                 c.execute(
-                    "update calendar set state='已取消' where id=? and state='已计划'",
+                    "update calendar set state='已取消' where id=? and state in ('已计划','会议提及')",
                     (data["cancel"],),
                 )
             else:
@@ -1042,7 +1157,7 @@ def calendar():
                     raise ValueError("该时间已安排打开此链接")
         scheduled = rows(
             c,
-            "select id,title,due,state,mid,auto,url like 'echo-local:%' as local from calendar order by due desc",
+            "select id,title,due,state,mid,auto,(url like 'echo-local:%' or url='') as local from calendar order by due desc",
         )
     return jsonify(
         clients=clients(),
@@ -1061,11 +1176,29 @@ def preferences(op):
         if op=='save' and current and any(k in request.json and request.json[k]!=current.cfg.get(k) for k in ('cloudAudio','audioURL','audioModel','audioConsent')):
             raise ValueError('正在录制，结束后再更改语音传输方式')
         cfg = engine.configure(c, request.json, op == "save")
+        if op=='save' and not cfg['agent']:live.reset()
     if op == "test":
         result = engine.chat(cfg, "用中文回答。", "只回答：连接成功", 32)
         return jsonify(message=result or "规则模式已就绪")
     return jsonify(message="配置已保存")
 
+
+@app.post('/api/document/read')
+def document_read():
+    import office
+    f=request.files['file']
+    try:
+        body=office.read(f.filename,f.stream.read(office.MAX_BYTES+1))
+    except ValueError:raise
+    except Exception as exc:raise ValueError('无法读取文档，请检查格式、加密状态或另存为新版格式') from exc
+    return jsonify(title=Path(f.filename).stem[:150],body=body)
+
+@app.post('/api/document/export')
+def document_export():
+    import office
+    d=request.json
+    data=office.export(d['title'],d['body'],d['format'])
+    return send_file(io.BytesIO(data),as_attachment=True,download_name='EchoDesk.'+d['format'])
 
 @app.post("/api/notes")
 def notes():
@@ -1251,6 +1384,7 @@ def agent_actions(mid, op):
         if not c.execute("select id from meetings where id=?", (mid,)).fetchone():
             abort(404)
         if op == "pause":
+            live.cancel(mid)
             c.execute("insert or ignore into agent_pauses values(?)", (mid,))
             c.execute(
                 "update reports set phase='已暂停' where mid=? and phase='整理中'",
@@ -1294,7 +1428,7 @@ def schedule_loop():
             )
         except Exception:
             app.logger.exception("日程检查失败")
-        time.sleep(5)
+        time.sleep(.45)
 
 
 
@@ -1365,7 +1499,7 @@ def optional_models():
 
 @app.post('/api/canvas')
 def canvas():
-    return jsonify(surfaces.build(db,request.json['mid'],request.json.get('q','')))
+    return jsonify(surfaces.build(db,request.json['mid'],request.json.get('q',''),request.json.get('offset',0),request.json.get('keyword','')[:100]))
 
 @app.post('/api/canvas/apply')
 def canvas_apply():
@@ -1488,9 +1622,41 @@ def health():
 @app.get('/api/pulse')
 def pulse():
     cap=current
-    return jsonify(mid=cap.mid if cap else '',partial=cap.partial.copy() if cap and not cap.paused.is_set() else {},
+    return jsonify(grant=live.info(),mid=cap.mid if cap else '',partial=cap.partial.copy() if cap and not cap.paused.is_set() else {},
         levels=cap.levels.copy() if cap else {},lag=cap.work.qsize() if cap else 0,
         waiting=cap.network_hold if cap else False,recovering=cap.recovering.copy() if cap else {})
+
+@app.route('/api/assistant',methods=['GET','POST'])
+def assistant():
+    if request.method=='POST':
+        d=request.get_json()
+        if d['op']=='cancel':live.cancel()
+        elif d['op']=='arm':live.arm(d)
+        elif d['op']=='revoke':
+            live.reset()
+            with db() as c:c.execute('delete from personal')
+        elif d['op']=='sample':
+            key,wav=live.sample(d['answer'])
+            response=send_file(io.BytesIO(wav),mimetype='audio/wav')
+            response.headers['X-Preview']=key
+            return response
+        else:abort(404)
+        return jsonify(ok=True)
+    with db() as c:
+        profile=c.execute('select created from personal').fetchone()
+        recent=rows(c,"""select j.*,l.m,l.text,m.title from live_jobs j join lines l on l.id=j.line
+              join meetings m on l.m=m.id where (?='' or l.m=?) order by j.line desc limit 15""",(request.args.get('mid',''),)*2)
+    cap=current
+    return jsonify(created=profile[0] if profile else '',script=personal_voice.script,ready=personal_voice.ready(),
+        routes=personal_voice.routes() if profile else [],recent=recent,grant=live.info(),mid=cap.mid if cap and live.active(cap.mid) else '')
+
+@app.post('/api/enroll')
+def enroll():
+    if current:raise ValueError('请先结束会议，再单独录制本人样本')
+    if request.content_length and request.content_length>4200000:raise ValueError('样本过长')
+    live.reset()
+    with db() as c:personal_voice.enroll(c,request.files['file'].read(4000001),request.form.get('consent'))
+    return jsonify(ok=True)
 
 def run_server(headless=False,ready=None):
     global agent_enabled
@@ -1498,6 +1664,10 @@ def run_server(headless=False,ready=None):
     server=make_server("127.0.0.1",PORT,app,threaded=True)
     init()
     agent_enabled=True
+    with db() as c:
+        pending=[r[0] for r in c.execute("""select r.mid from reports r join meetings m on m.id=r.mid
+           where r.phase='已中断，可重新整理' and m.status='已整理'""")] if engine.settings(c)['provider'] not in engine.REMOTE else []
+    for mid in pending:agent.schedule(mid)
     for action,args in [(desktop_voice.listen,(agent,lambda:bool(current and not current.paused.is_set()))),
             (schedule_loop,()),(watch.loop,())]:
         threading.Thread(target=action,args=args,daemon=True).start()

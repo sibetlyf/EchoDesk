@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert requests.post(base+'/api/packs',headers={'X-Session':token},files={'file':('broken.echomodel',b'invalid')}).status_code==400
     for provider in ['ali','volcano','compatible','rules']:p.locator('#provider').select_option(provider)
     action('saveConfig');p.get_by_text('配置已保存',exact=True).first.wait_for()
-    for name in ['speech','people','whisper','qwen']:
+    for name in ['speech','people','whisper','qwen','voice']:
      with p.expect_response(lambda r:r.request.method=='POST' and '/api/packs' in r.url,timeout=105000) as answer:
       p.locator('#modelFile12').set_input_files(str(packs/('EchoDesk-'+name+'.echomodel')),timeout=105000)
      assert answer.value.ok,answer.value.text()[:200]

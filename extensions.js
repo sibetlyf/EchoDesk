@@ -1,3 +1,4 @@
+import {renderCanvas,closeCanvas,markdown as viewMD} from './workspace.js'
 let api,trail=[],last='',returning=false,seen='',watchKey='',cache=null,clip='',requestId=0
 const $=id=>document.getElementById(id)
 const esc=x=>api.escapeText(x),b=(...x)=>api.button(...x)
@@ -11,6 +12,7 @@ function appearance(){
 }
 export function extension(ctx){
  api=ctx;appearance()
+ $('dialog').addEventListener('close',()=>{requestId++;closeCanvas()})
  document.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='k'&&e.ctrlKey&&!$('dialog').open){e.preventDefault();api.go('search')}
  })
@@ -37,20 +39,31 @@ export function afterPage(page,m,s,markdown){
  const report=s.reports.find(x=>x.mid===m.id),summary=document.querySelector('.summary')
  if(report&&summary){summary.id='summary11';markdown('summary11',report.body)}
  }
- if(page==='settings')showPacks()
+ if(page==='settings'){
+  showPacks()
+  const field=$('reviewAsr')
+  if(field)api.json('models/asr').then(x=>{if(field===$('reviewAsr'))field.innerHTML=opt('','跟随本地会议模型',s.settings.reviewAsr)+x.items.filter(m=>m.state==='ready'||m.id===s.settings.reviewAsr).map(m=>opt(m.id,m.name,s.settings.reviewAsr)).join('')}).catch(()=>{})
+ }
  if(page==='voice'){
  const title=$('legacy').querySelector('header')
- if(title)title.insertAdjacentHTML('afterend','<div class="tips11">录制参考台词　“大家好，我们先核对本周交付进度。第二批二十四台设备，周三下午三点送达。如果计划有变化，请提前告诉我。”</div>')
+ if(title)title.insertAdjacentHTML('afterend','<div class="tips11">'+b("本人拟声与代答","coLive","","soft")+'　录制参考台词　“大家好，我们先核对本周交付进度。第二批二十四台设备，周三下午三点送达。如果计划有变化，请提前告诉我。”</div>')
  }
 }
 let busy=false
 export async function pulse(){
  if(!api||busy)return
  const {page,mid,state}=api.read()
- if(page!=='meeting'||!state?.recording)return
+ if(!state?.recording){$('cancelBanner')?.remove();return}
  busy=true
  try{
  const d=await api.json('pulse')
+ if(d.grant){
+  let banner=$('cancelBanner')
+  if(!banner){banner=document.createElement('div');banner.id='cancelBanner';banner.setAttribute('role','alert')}
+  const scope=$('dialog').open?$('dialog'):document.body
+  if(banner.parentElement!==scope)scope.append(banner)
+  if(banner.dataset.pending!==String(d.grant.pending)){banner.dataset.pending=String(d.grant.pending);banner.innerHTML=(d.grant.pending?'即将输出代答':'已授权本场一次代答')+b('立即取消','cancelOwn','','soft')}
+ }else $('cancelBanner')?.remove()
  if(api.read().mid!==mid||d.mid!==mid||!$('pulse11'))return
  $('pulse11').textContent=d.waiting?'通话暂时中断，正在等待原会议恢复…':Object.values(d.recovering).join(' ')||(d.lag>1?'后台还有 '+d.lag+' 段音频正在识别':'')
  }catch{}finally{busy=false}
@@ -85,7 +98,7 @@ function tip(text){
 async function canvas(id){
  const {state}=api.read(),meet=state.meetings.find(a=>a.id===id)||state.meetings[0]
  if(!meet)return api.popup('智能画布','<p>先导入一份逐字稿、音频或开始会议。</p>'+b('导入会议','new','','primary'))
- api.popup('智能画布','<div class="row"><select aria-label="选择会议" id="canvasMid">'+state.meetings.map(m=>opt(m.id,m.title,meet.id)).join('')+'</select><select aria-label="提示位置" id="bubblePlace">'+[['near','结果上方'],['top','画布顶部'],['side','材料栏内']].map(([v,t])=>opt(v,t,localStorage.bubblePlace||'near')).join('')+'</select></div><div id="hintTop"></div><div class="row"><input id="intent" class="fill11" placeholder="按负责人或议题整理原话">'+b('生成画布','makeCanvas','','primary')+'</div><div class="row">'+['按发言人','只看风险','只看待办'].map(t=>b(t,'makeCanvas',t,'link')).join('')+'</div><div id="hintNear"><p id="canvasHint" role="status"></p></div><div id="composition"></div><div id="hintSide"></div>')
+ api.popup('智能画布','<div class="row"><select aria-label="选择会议" id="canvasMid">'+state.meetings.map(m=>opt(m.id,m.title,meet.id)).join('')+'</select><select aria-label="提示位置" id="bubblePlace">'+[['near','结果上方'],['top','画布顶部'],['side','材料栏内']].map(([v,t])=>opt(v,t,localStorage.bubblePlace||'near')).join('')+'</select></div><div id="hintTop"></div><div class="row"><input id="intent" class="fill11" placeholder="按负责人或议题整理原话">'+b('生成画布','makeCanvas','','primary')+'</div><div class="row">'+['按发言人','只看风险','只看待办'].map(t=>b(t,'makeCanvas',t,'link')).join('')+'</div><div id="hintNear"><p id="canvasHint" role="status"></p></div><div class="row" id="pager"></div><div id="composition"></div><div id="hintSide"></div>')
  $('bubblePlace').onchange=()=>{
  const pos=$('bubblePlace').value
  localStorage.bubblePlace=pos
@@ -96,30 +109,34 @@ async function canvas(id){
  return make('')
 }
 let canvasData
-async function make(goal){
+async function make(goal,offset=0,keyword=''){
  const run=++requestId
  const mid=$('canvasMid').value
  if(goal)$('intent').value=goal
- $('composition').innerHTML=''
+ closeCanvas();$('pager').innerHTML=''
  tip('正在整理会议证据…')
  try{
- const d=await api.json('canvas',{mid,q:$('intent').value})
+ const d=await api.json('canvas',{mid,q:$('intent').value,offset,keyword})
  if(run!==requestId||!$('composition'))return
- const [a,c,v]=d.packets
- if(a.createSurface.surfaceId!==d.surface)throw Error('画布已过期')
- let nodes=new Map(c.updateComponents.components.map(n=>[n.id,n])),facts=v.updateDataModel.value.facts
- canvasData={...d,mid}
- function draw(id){
-  const n=nodes.get(id)
-  if(n.component==='Card'){
-   let f=facts[n.binding['@path'].split('/').at(-1)]
-   return '<article><small>'+esc(f.speaker||'发言人')+' · '+Math.floor(f.start/16000)+' 秒</small><p>'+esc(f.text)+'</p><div class="row">'+b('原文','hit',mid+':'+f.id,'link')+Array.from(new Set([n.intent,'task','star','note'])).map(x=>b({task:'转待办',note:'记笔记',star:'收藏'}[x],'applyCanvas',x+':'+f.id,x===n.intent?'soft':'link')).join('')+'</div></article>'
+ canvasData={...d,mid,keyword}
+ renderCanvas(d,async ({name,context})=>{
+  if(run!==requestId)return
+  if(name==='error')return tip(context.message)
+  if(name==='filter')return make('',0,String(context.query||'').trim())
+  if(name==='collect'){
+   const fields=d.packets[1].updateComponents.components.filter(n=>n.value?.['@path']?.startsWith('/fields/'))
+   const body=fields.map(n=>(n.label||'评分')+' · '+(context.values?.[n.value['@path'].split('/').pop()]??'未填写')).join('\n')
+   await api.json('notes',{title:'智能画布 · '+($('intent').value||'复核'),body,meeting:mid})
+   return '已保存至私人笔记'
   }
-  let content=n.children.map(draw).join('')
-  return n.component==='Fold'?'<details><summary>'+esc(n.label)+'</summary>'+content+'</details>':(n.label?'<h3>'+esc(n.label)+'</h3>':'')+'<div class="'+(n.component==='Grid'?'canvasGrid':'')+'">'+content+'</div>'
- }
- $('composition').innerHTML=draw('root')
- tip(d.source+' · '+new Set(c.updateComponents.components.filter(n=>n.component==='Card').map(n=>n.id)).size+' / '+d.count+' 条入图。最多分析前 40 条匹配原话。')
+  if(!Number.isInteger(context.line))return
+  if(name==='source'){ $('dialog').close();document.querySelector('#toolbar')?.focus();await api.openHit(mid+':'+context.line);return }
+  if(!['note','task','star'].includes(name))return
+  await extras('applyCanvas',name+':'+context.line)
+  return $('canvasHint')?.textContent
+ })
+ $('pager').innerHTML=(offset?b('上一页','pageCanvas',Math.max(0,offset-32),'link'):'')+(offset+d.limit<d.count?b('下一页','pageCanvas',offset+d.limit,'soft'):'')
+ tip(d.source+' · '+d.shown+' 条入图 · 匹配 '+d.count+' 条 · 第 '+(1+Math.floor(offset/32))+' 页')
  }catch(e){if(run===requestId)tip(e.message)}
 }
 export async function extras(a,id,el){
@@ -157,6 +174,7 @@ export async function extras(a,id,el){
   const txt=$('quickNote').value.trim();if(!txt)throw Error('请输入笔记')
   await json('notes',{title:txt.slice(0,24),body:txt});localStorage.removeItem('echo.pad');await api.go('notes');break}
  case 'canvas':await canvas(id);break
+ case 'pageCanvas':await make('',Number(id),canvasData.keyword);break
  case 'makeCanvas':await make(id);break
  case 'applyCanvas':{
   const [intent,line]=id.split(':')
@@ -174,9 +192,70 @@ export async function extras(a,id,el){
   const x=await json('knowledge?q='+encodeURIComponent(q))
   if($('libList12'))$('libList12').innerHTML=libraryRows(x.items)||'<p>没找到相关资料，换一个项目或主题试试。</p>'
   break}
+ case 'allSignals':{
+   api.popup('会议联动',state.signals.map(s=>'<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.value.replace('T',' '))+'</small></div><h3>'+esc(s.label)+'</h3><p>'+esc(s.text)+'</p><div class="row">'+b(s.note?'打开文档':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程','signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+b(s.event?'移出日历':'忽略','hideSignal',s.id,'link')+'</div></article>').join('')||'<p>暂时没有需要处理的联动信息。</p>')
+   break}
+ case 'signal':{
+   const s=state.signals.find(x=>x.id===Number(id))
+   if(!s)throw Error('信息已更新，请重新打开')
+   if(s.note){$('dialog').close();await api.act('openNote',String(s.note));break}
+   if(s.event){$('dialog').close();await api.act('calendar',s.value);break}
+   if(s.kind.includes('进度')){
+     const list=state.items.filter(x=>x.kind==='待办'&&x.state!=='已忽略')
+     api.popup('核对进度','<strong>'+esc(s.value)+'</strong><p>'+esc(s.text)+'</p><label>关联工作台任务<select id="routeTask"><option value="">选择任务</option>'+list.map(x=>opt(x.id,x.title+' · '+x.text,s.target)).join('')+'</select></label><p>进度作为原话证据附在任务上，完成状态仍由你确认。</p>'+b('关联任务','linkSignal',id,'primary')+b('查看工作台','board'))
+   }else{
+     api.popup('安排日程','<p>'+esc(s.text)+'</p><label>标题<input id="routeTitle" value="'+esc(s.label)+'"></label><label>电脑本地时间<input type="datetime-local" id="routeWhen" value="'+esc(s.value.slice(0,16))+'"></label><p>仅记入本机日历，不打开链接或加入会议。</p>'+b('记入日历','saveSignal',id,'primary'))
+   }
+   break}
+ case 'hideSignal':case 'linkSignal':case 'saveSignal':{
+   const payload=a==='hideSignal'?{op:'hide'}:a==='linkSignal'?{op:'link',target:$('routeTask').value}:{op:'save',title:$('routeTitle').value,due:$('routeWhen').value}
+   await json('signals/'+id,payload);$('dialog').close();await api.refresh();api.notify(a==='saveSignal'?'已记入本机日历':a==='linkSignal'?'工作台进度已更新':'已移除');break}
+ case 'review12':await reviewUI(id||mid);break
+ case 'adopt12':case 'rerun12':case 'fix12':{
+   const data={op:a==='rerun12'?'start':a==='adopt12'?'adopt':'name',stamp:revision12.stamp}
+   if(a==='fix12'){data.name=$('person12').value;data.line=Number($('sentence12').value);data.group=$('group12').checked}
+   if(a==='adopt12'&&!confirm('采用候选稿并根据原话重建待核对事项？原始逐字稿仍可查看。'))break
+   await json('review/'+id,data);await api.refresh();await reviewUI(id);break}
+ case 'readOffice':{
+   await api.saveNote()
+   api.popup('导入文档','<p>创建可编辑的私人笔记副本，保留正文、表格和章节。原文件保持不变。</p><input id="docFile" type="file" accept=".docx,.xlsx,.pptx,.doc,.xls,.ppt,.csv,.tsv,.md,.markdown,.html,.htm,.txt,.rtf,.pdf"><p id="docStage">Word、Excel、PowerPoint、PDF、HTML、Markdown、RTF、CSV，单个文件最大 24 MB。</p><small>只提取内容，不执行宏或计算公式。旧版文档可能漏掉复杂版式，请在保存前核对。</small>')
+   const file=$('docFile')
+   file.onchange=async()=>{
+     if(!file.files.length)return
+     const data=new FormData();data.set('file',file.files[0]);file.disabled=true;$('docStage').textContent='在本机读取…'
+     try{const copy=await api.json('document/read',data);if(file===$('docFile')&&$('dialog').open)documentView(copy,true)}
+     catch(e){if(file===$('docFile')){$('docStage').textContent=e.message;file.disabled=false}}
+   }
+   break}
+ case 'showOffice':documentView(id?{title:state.meetings.find(m=>m.id===id)?.title||'会议纪要',body:state.reports.find(r=>r.mid===id)?.body||''}:{title:$('noteTitle').value,body:$('note').value});break
+ case 'copyOffice':await api.openCopy(activeDoc);break
+ case 'exportOffice':{
+   const doc=activeDoc
+   const r=await api.binary('document/export',{...doc,format:id})
+   const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=(doc.title||'会议记录').replace(/[\\/:*?"<>|]/g,'_').slice(0,90)+'.'+id
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);break}
+ case 'coLive':await assistantUI(id);break
+ case 'enrollOwn':{
+  if(!$('ownConsent').checked||!api.ownAudio())throw new Error('请独立录制本人台词并授权')
+  const f=new FormData();f.set('file',api.ownAudio());f.set('consent','own-local')
+  await json('enroll',f);await assistantUI(id);break}
+ case 'dismissOwn':if(confirm('撤销授权并删除本人拟声样本？')){await json('assistant',{op:'revoke'});await assistantUI(id)}break
+ case 'cancelOwn':await json('assistant',{op:'cancel'});$('cancelBanner')?.remove();if($('ownStatus')?.isConnected&&$('dialog').open)await assistantUI(id);break
+ case 'sampleOwn':case 'armOwn':{
+  const data={op:a==='armOwn'?'arm':'sample',mid:id,alias:$('myAlias').value,question:$('ownQ').value,answer:$('ownA').value,route:$('ownRoute').value,consent:$('ownAuto').checked,preview:$('preview').dataset.id}
+  if(!data.answer.trim())throw new Error('请填写准备回复的原话')
+  if(a==='armOwn'&&!data.preview)throw new Error('请先合成并试听通过回听的原话')
+  $('ownStatus').textContent=a==='armOwn'?'正在核对批准的原话…':'正在本机合成并回听，最多尝试 3 次…'
+  try{
+   const anchor=$('preview');const resp=await api.binary('assistant',data)
+   if(anchor!==$('preview')||!$('dialog').open){if(a==='armOwn')await json('assistant',{op:'cancel'});break}
+   if(a==='armOwn')await assistantUI(id)
+   else if($('preview')&&$('dialog').open){URL.revokeObjectURL($('preview').src);$('preview').dataset.id=resp.headers.get('X-Preview');$('preview').src=URL.createObjectURL(await resp.blob());$('preview').hidden=false;$('ownStatus').textContent=$('preview').dataset.id?'回听逐字匹配，请在会议静音时试听并核实':'仅供试听 · 回听未通过或缺少 SenseVoice，无法代答。请改用短句或重录参考声音。'}
+  }catch(e){if($('ownStatus'))$('ownStatus').textContent=e.message}
+  break}
  case 'agentCenter':{
   const log=await json('activity')
-  api.popup('会议 Agent','<p>会后整理、提取待办、关联历史、归档至笔记</p>'+b('配置模型和自动化','settings')+'<h3>最近运行</h3>'+state.reports.slice(0,10).map(r=>'<p>'+b(state.meetings.find(m=>m.id===r.mid)?.title||'会议','meeting',r.mid,'link')+' · '+esc(r.phase)+'</p>').join('')+log.map(r=>'<p>'+esc(r.title+' · '+r.kind+' · '+r.summary)+'</p>').join(''));break}
+  api.popup('会议 Agent','<p>会后整理、提取待办、关联历史、归档至笔记</p>'+b('本人拟声与会中代答','coLive','','soft')+b('配置模型和自动化','settings')+'<h3>最近运行</h3>'+state.reports.slice(0,10).map(r=>'<p>'+b(state.meetings.find(m=>m.id===r.mid)?.title||'会议','meeting',r.mid,'link')+' · '+esc(r.phase)+'</p>').join('')+log.map(r=>'<p>'+esc(r.title+' · '+r.kind+' · '+r.summary)+'</p>').join(''));break}
  case 'starLine':await json('marks',{line:id});api.notify('已收藏发言');break
  case 'stars':case 'unstar':{
   const marks=await json('marks',a==='unstar'?{line:id,remove:true}:undefined)
@@ -197,7 +276,7 @@ async function showPacks(){
   if(box!==$('packs12'))return
   box.innerHTML='<h2>离线组件</h2><p>按需安装。文字记录与云端纪要可直接使用。语音转写需要本机语音包。</p>'+
   x.items.map(m=>'<div class="rule"><div class="fill11">'+esc(m.name)+'<small>'+Math.round(m.size/1048576)+' MB · '+(m.ready?'可用':'未安装')+'</small></div>'+
-  (m.ready?(m.id==='qwen'?b('选用','useQwen','','soft'):''):m.id==='qwen'?b('下载','pullQwen'):m.id==='whisper'?b('模型库','moreASR'):x.busy?'':b('下载','download12',m.id,'soft'))+'</div>').join('')+
+  (m.ready?(m.id==='qwen'?b('选用','useQwen','','soft'):''):m.id==='qwen'?b('下载','pullQwen'):m.id==='voice'?b('导入拟声包','choose12'):m.id==='whisper'?b('模型库','moreASR'):x.busy?'':b('下载','download12',m.id,'soft'))+'</div>').join('')+
   '<div class="row"><input id="modelFile12" type="file" accept=".echomodel" hidden>'+b('导入离线包','choose12')+b('刷新状态','reload12')+'</div><small id="packState12">'+esc(x.status||'文件仅在本机校验，安装完成后可选择模型。')+'</small>'+(x.busy?'<progress max="100" value="'+x.progress+'"></progress>':'')
   if(x.busy)packsTimer=setTimeout(showPacks,1500)
   else window.dispatchEvent(new Event('echo-models'))
@@ -293,3 +372,79 @@ async function insights12(mid){
  (a?'<div class="row">'+a.quoted.slice(0,10).map(i=>b('['+i+']','locate',i,'link')).join('')+'</div>':'')
 }
 
+async function assistantUI(id=''){
+ const d=await api.json('assistant?mid='+encodeURIComponent(id))
+ api.resetAudio()
+ if($('preview'))URL.revokeObjectURL($('preview').src)
+ const mid=id||d.mid,can=!!mid&&mid===d.mid&&d.routes.length&&d.ready
+ const log=d.recent.map(r=>'<article><div class="row between"><small>'+esc(r.title)+'</small><span class="tag">'+esc(r.phase)+'</span></div><strong>'+esc(r.text)+'</strong><p>'+esc(r.answer)+'</p><small>'+esc(r.source+' · '+r.reason)+'</small>'+b('原话','hit',r.m+':'+r.line,'link')+'</article>').join('')
+ api.popup('会中助手', '<div class="row between"><strong>点名提问 · '+(d.grant?'已授权一次':'仅生成建议')+'</strong>'+b('刷新','coLive',mid,'link')+'</div>'+
+ (d.grant?'<article><p>'+esc(d.grant.cue)+' → '+esc(d.grant.answer)+'</p>'+b('立即撤销本场代答','cancelOwn',mid,'primary')+'</article>':'')+
+ '<div id="ownStatus" role="status"></div>'+
+ (log||'<p class="muted">会议系统音轨出现问题时，助手会检索本场、历史会议和已共享笔记，在这里给出带依据的草稿。</p>')+
+ '<h3>本人声音</h3>'+(d.ready?'':'<p>请在设置的离线组件中导入 EchoDesk-voice.echomodel。自动代答还需 SenseVoice 回听校验。</p>')+
+ (d.created?'<div class="row between"><small>本机已加密保存 · '+esc(d.created)+'</small>'+b('删除样本并撤销','dismissOwn',mid,'link')+'</div>'+
+ '<label>回复原话，自动加上“这是智能助手”<input id="ownA" maxlength="36" placeholder="会议决定周五发布新版本。"></label>'+b('合成试听','sampleOwn',mid,'soft')+
+ '<h3>本场自动回复</h3><label>别人叫我的称呼<input id="myAlias" placeholder="小林"></label><label>紧接称呼的完整问题<input id="ownQ" placeholder="新版本什么时候发布"></label>'+
+ '<label>仅输出到专用虚拟线路<select id="ownRoute"><option value="">选择已接入会议麦克风的线路</option>'+d.routes.map(r=>opt(r.id,r.name)).join('')+'</select></label>'+
+ '<small>本场 10 分钟内限一次。匹配完整问题后等待 3 秒，可取消。敏感提问、插话或断线时停止。助手不会打开麦克风。</small>'+
+ (can?'<label class="row"><input type="checkbox" id="ownAuto">已试听该条回复并告知参会者，授权使用此音频</label>'+b('回听校验并授权一次','armOwn',mid,'primary'):'<p class="warn">需在当前会议采集系统音轨，安装拟声包并连接虚拟音频线路。</p><input hidden id="ownAuto">'):
+ '<p>安静环境下，按自然语速朗读 3–15 秒</p><blockquote>'+esc(d.script)+'</blockquote>'+b('开始录制','record','','soft')+' <small id="recordState"></small><label class="row"><input type="checkbox" id="ownConsent">这是我本人声音，授权在本机加密保存并合成。可随时撤销。</label>'+b('保存本人样本','enrollOwn',mid,'primary'))+
+ '<audio controls hidden id="preview"></audio>')
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('cancelBanner'))api.json('assistant',{op:'cancel'}).catch(()=>{})})
+
+let activeDoc
+function documentView(doc,imported=false){
+ activeDoc=doc
+ api.popup('文档预览','<div class="row"><strong class="fill11">'+esc(doc.title||'无标题笔记')+'</strong>'+(imported?b('保存为私人笔记','copyOffice','','primary'):'')+'</div><div class="row">导出副本　'+['docx','xlsx','pptx','md'].map(fmt=>b(fmt.toUpperCase(),'exportOffice',fmt,'soft')).join('')+'</div><article id="officePreview"></article>')
+ viewMD('officePreview',doc.body)
+}
+let revision12
+async function reviewUI(mid){
+ const data=await api.json('review/'+mid)
+ revision12=data
+ const r=data.revision,original=JSON.parse(r?.original||'[]'),newer=JSON.parse(r?.proposal||'[]')
+ const track=t=>({mic:'麦克风',system:'系统回放',file:'文件'}[t]||'手记')
+ const time=v=>Math.floor(v.start/960000)+':'+String(Math.floor(v.start/16000)%60).padStart(2,'0')
+ const label=v=>track(v.track)+' · '+time(v)+' · '+(v.speaker||'未识别')
+ const source=newer.length?newer:data.lines
+ const names=[...new Set(source.map(v=>v.speaker).filter(Boolean))]
+ const busy=r?.phase==='处理中'
+ api.popup('全轨复核与认人','<div class="row between"><span class="tag">'+esc((r?.source||'本机')+' · '+(r?.phase||'尚未复核'))+'</span>'+b('刷新','review12',mid,'link')+'</div><p>'+esc(r?.detail||'重新读取全部已保存音轨，按发言时间重新分段和转写。不会将整场录音上传到云端。')+'</p>'+
+ (busy?'<progress max="100" value="'+r.progress+'"></progress>':'<div class="row">'+b('本机重新复核','rerun12',mid,'soft')+(r?.phase==='待核对'&&newer.length?b('核对后采用候选稿','adopt12',mid,'primary'):'')+'</div>')+
+ '<div class="row">'+names.slice(0,18).map(n=>'<small class="tag">'+esc(n)+' · '+source.filter(v=>v.speaker===n).length+' 段</small>').join('')+'</div>'+
+ (!busy&&data.lines.length?'<details><summary>纠正姓名 · 只影响本场，不登记声纹</summary><select id="sentence12" aria-label="选择原话">'+data.lines.map(v=>opt(v.id,label(v)+'　'+v.text.slice(0,45))).join('')+'</select><div class="row"><input class="fill11" id="person12" placeholder="姓名">'+b('确认标注','fix12',mid,'soft')+'</div><label class="row"><input id="group12" type="checkbox">同时修改同一音轨中相同匿名编号的发言</label></details>':'')+
+ (!busy?'<details><summary>导入阿里云非实时识别结果</summary><p>选择对应的单声音轨和百炼返回的 JSON 文件。编号仅用于本次分组，姓名来自本机已授权声纹。请先对齐起始时间。</p><select id="aliTrack" aria-label="源音轨">'+data.tracks.map(t=>opt(t,track(t))).join('')+'</select><input type="file" accept=".json" id="aliResult"><small>读取 transcripts → sentences 的毫秒时间戳及 speaker_id。支持逐轨导入。</small></details>':'')+
+ '<div id="readModes" class="row"></div><div id="readLines"></div>')
+ const file=$('aliResult')
+ if(file)file.onchange=async()=>{
+  try{
+   if(!file.files.length)return
+   if(file.files[0].size>24*1024*1024)throw Error('请选择小于 24 MB 的单轨识别结果')
+   const result=JSON.parse(await file.files[0].text())
+   if(result.transcripts?.length!==1||!result.transcripts[0]?.sentences?.length)throw Error('请选择含逐句时间戳的单声道识别结果')
+   await api.json('review/'+mid,{op:'start',track:$('aliTrack').value,result});await api.refresh();await reviewUI(mid)
+  }catch(e){api.notify(e.message)}
+ }
+ const modes=$('readModes'),box=$('readLines')
+ for(const [name,values] of [['当前逐字稿',data.lines],['复核结果',newer],['最初原稿',original]]){
+  if(!values.length)continue
+  const choice=document.createElement('button')
+  choice.textContent=name+' · '+values.length
+  modes.append(choice)
+  choice.onclick=()=>{
+   for(const btn of modes.children)btn.classList.toggle('soft',btn===choice)
+   box.innerHTML=''
+   let index=0
+   function more(){
+    const part=values.slice(index,index+40);index+=part.length
+    box.insertAdjacentHTML('beforeend',part.map(v=>'<article><div class="row between"><strong>'+esc(label(v))+'</strong><small>'+esc((v.cluster?'云端编号 '+v.cluster+' · ':'')+(v.evidence||'')+(v.score!=null?'　相似度 '+Number(v.score).toFixed(3):''))+'</small></div><p>'+esc(v.text)+'</p></article>').join(''))
+    if(index<values.length){const next=document.createElement('button');next.textContent='继续查看';next.onclick=()=>{next.remove();more()};box.append(next)}
+   }
+   more()
+  }
+  if(name==='复核结果'||modes.children.length===1)choice.click()
+ }
+ if(busy)setTimeout(()=>{if(modes===$('readModes')&&$('dialog').open)reviewUI(mid).catch(e=>api.notify(e.message))},1800)
+}

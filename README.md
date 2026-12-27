@@ -6,7 +6,7 @@ Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，应
 - [工作台](frontend/Desk.jsx) 管理混排、响应式网格、拖拽、尺寸、撤销与折叠。用户布局保存在 Edge 专属配置中。
 - [生命周期](callwatch.py) 使用前后两次信号和单调时钟。自选程序按完整路径摘要触发。内置程序结合可见窗口、类名与 [UI Automation](packaging/CallProbe.cs) 控件。定时任务经 assistant_tools.tick → auto_join.start → native_meeting.start，先入库锁定本次调度。不会跳过登录、等候或密码步骤。
 - [采集](app.py) 每个音轨独立采集，Silero VAD 切段，有草稿、最终转写、声纹识别与落盘。原始 WAV 和 SQLite 在用户数据目录。时间戳使用已采集帧数，掉线及手动暂停不计入音轨。
-- [Agent](engine.py) 按会议提交任务，串行执行，校验转写快照和配置后写入。支持暂停、手动重新整理、已编辑笔记保护和历史引用。minutes.py 组织历史片段、表格和短内容回退。surfaces.py 为受限的声明式组件协议，仅开放白名单操作，不是完整通用 A2UI 实现。
+- [Agent](engine.py) 按会议提交任务，串行执行，校验转写快照和配置后写入。支持暂停、手动重新整理、已编辑笔记保护和历史引用。minutes.py 组织历史片段、表格和短内容回退。surfaces.py 与官方 @a2ui/web_core、@a2ui/react 以 1.0 Basic Catalog 处理会议画布，模型规划的树经过来源和结构校验后才交给前端。
 - [语音输入](desktop_voice.py) 用 RegisterHotKey 注册快捷键。写回前核对前台窗口、焦点控件和进程，不自动发送。
 
 ## 在本机复现
@@ -24,11 +24,16 @@ npm run build
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-打包时 models 目录仅保留待分发模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.1.0-x64.exe。
+打包时 models 目录仅保留待分发模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.2.1-x64.exe。
 
 ## 扩展模块与测试
 
 - briefcase.py 根据会议上下文筛选跟进事项、已加入知识库的笔记与会话输入预测。未共享的笔记排除在知识库外。素材链接使用已有笔记 ID。
 - packs.py 单独管理按需下载和离线导入。cloud_audio.py 接受显式授权后的兼容音频接口。owned.py 使用 Windows Job Object 约束自行启动的推理服务。
-- tests/cold.py 接受已安装 EchoDesk.exe 的绝对或相对路径，测试空目录首次启动、四个独立模型包、知识关联、问答与自定义模板。tests/desktop_flow.py 重放布局与业务交互，tests/downloads.py 向临时目录下载并校验语音模型。
+- tests/cold.py 接受已安装 EchoDesk.exe 的绝对或相对路径，测试空目录首次启动、五个独立模型包、知识关联、问答与自定义模板。tests/desktop_flow.py 重放布局与业务交互，tests/downloads.py 向临时目录下载并校验语音模型。
 - tests/probe.py、tests/chain.py 需要用 .NET Framework csc 把 tests/Fixture.cs 编译为 test-output/Fixture.exe。tests/loopback.py 使用相同源码编译为 EchoDeskFlowFixture.exe，要求空闲的非默认 Realtek 数字输出。它不会选择麦克风。
+## 1.2.1 本机评估
+
+会中定稿在同一 SQLite 事务调用 radar.py，持久化带引用的文档、日历和进度候选。copilot.py 独立处理提问、检索、过期和取消。personal_voice.py 仅从独立授权样本生成语音。review.py 从完整录音生成新的候选，engine.py 在复核结束后归档。office.py 负责内容级转换。
+
+执行 python -m unittest test_product test_review test_meetings test_minutes test_quality test_lifecycle。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。

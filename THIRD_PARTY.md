@@ -9,3 +9,9 @@
 - 主程序包含 CPU Ollama、sherpa-onnx 运行时。另供可选 Qwen2.5 1.5B、SenseVoice、Whisper、Silero、CAM++ 与说话人分割模型。离线包中的权重按 optional.json 分项校验。
 
 这是工程来源记录。外部分发前需逐一核实上游代码和模型许可、相应源码提供义务、商用及再分发条件。
+## 1.2.0 新增依赖
+
+- 官方 A2UI React 与 web_core 包。版本见 package-lock.json。会议界面使用 Basic Catalog v1，限制可执行动作和可引用范围。项目说明见 https://a2ui.org/specification/v1.0-a2ui/ 。
+- 文档转换用 python-docx、python-pptx、openpyxl、xlrd、olefile、striprtf、pypdf、defusedxml，版本见 requirements-lock.txt。
+- 独立拟声包取自 https://k2-fsa.github.io/sherpa/onnx/tts/zipvoice.html 的 ZipVoice distill INT8 中英权重、vocos_24khz 和 espeak-ng-data 等。未包含示例人物录音。仅限本地评估，外发前需逐项确认语料、声码器、语音数据和再分发条款。
+- 阿里云非实时识别字段依据 https://help.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide 。只导入用户取得的结果文件，不包含百炼凭证。

@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as f:
     print('grid PASS',flush=True)
     c('.t-canvas [data-action=canvas]');p.locator('#composition article').first.wait_for(timeout=65000)
     p.locator('#bubblePlace').select_option('top');snap('canvas')
-    c('[data-action=applyCanvas][data-id^="task"]');p.wait_for_timeout(300);assert '待办' in p.locator('#canvasHint').inner_text()
+    p.locator('#composition').get_by_text('转待办',exact=True).first.click(timeout=8000);p.wait_for_timeout(300);assert '待办' in p.locator('#canvasHint').inner_text()
     action('close')
     go('board');p.locator('[data-action=edit]').first.wait_for()
     go('notes');go('settings')

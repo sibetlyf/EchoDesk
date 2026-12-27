@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[1]
 os.chdir(root)
 out=Path('release/optional');out.mkdir(exist_ok=True,parents=True)
 index={}
-for key,files in {'speech':['model.int8.onnx','tokens.txt','vad.onnx'],'people':['speaker.onnx','segmentation.onnx'],'qwen':['ollama'],'whisper':['whisper-tiny']}.items():
+for key,files in {'speech':['model.int8.onnx','tokens.txt','vad.onnx'],'people':['speaker.onnx','segmentation.onnx'],'qwen':['ollama'],'whisper':['whisper-tiny'],'voice':['zipvoice']}.items():
  package=out/('EchoDesk-'+key+'.echomodel')
  index[key]={}
  with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_STORED) as z:
@@ -20,3 +20,7 @@ for key,files in {'speech':['model.int8.onnx','tokens.txt','vad.onnx'],'people':
   z.writestr('key',key)
  print(package,package.stat().st_size)
 Path('optional.json').write_text(json.dumps(index,indent=2),encoding='utf8')
+
+with (out/'SHA256.txt').open('w',encoding='ascii') as f:
+ for pkg in sorted(out.glob('*.echomodel')):
+  with pkg.open('rb') as src:f.write(hashlib.file_digest(src,'sha256').hexdigest()+'  '+pkg.name+'\n')

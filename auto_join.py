@@ -62,7 +62,7 @@ def attempt(page, url, report, seconds=120):
             last = status
         if status == "已入会":
             return
-        page.wait_for_timeout(700)
+        page.wait_for_timeout(380)
     report("窗口已关闭" if page.is_closed() else "请手动核对入会状态")
 
 

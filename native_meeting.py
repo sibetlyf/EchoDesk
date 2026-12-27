@@ -206,7 +206,8 @@ def start(db,event,url):
                 return
             submitted=False
             report("等待客户端显示会议号和音视频设置")
-            for _ in range(35):
+            deadline=time.monotonic()+35
+            while time.monotonic()<deadline:
                 with db() as c:
                     row=c.execute("select e.state from calendar e join meetings m on e.mid=m.id where e.id=? and e.url=? and m.status in ('准备中','录制中','已暂停')",(event,url)).fetchone()
                 if not row or row[0]=='已取消':return
@@ -222,7 +223,7 @@ def start(db,event,url):
                 if state in ('privacy','mismatch','ended','reconnect'):
                     report({'privacy':'无法确认麦克风和摄像头已关闭，请手动点击加入','mismatch':'会议号不一致，已停止自动操作','ended':'会议已结束','reconnect':'客户端正在重连'}[state])
                     return
-                time.sleep(1)
+                time.sleep(.8 if submitted else .36)
             report("等待超时，请在客户端确认入会")
         except Exception:
             report("客户端暂不可用，请手动加入")

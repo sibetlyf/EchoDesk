@@ -21,6 +21,7 @@ export function MeetingHeader({m,links,audio}){
  {m.status==='准备中'?<><button className="primary" data-action="recordRoom">开始录音</button><button data-action="stop">结束会议</button></>:
  recording?<><button data-action={m.status==='录制中'?'pause':'resume'}>{m.status==='录制中'?'暂停':'继续'}</button><button data-action="stop" className="primary">结束会议</button></>:
  <>{m.status==='已中断'&&<button data-action="resumeFile">继续转写</button>}
+ {audio&&['已整理','复核中'].includes(m.status)&&<button data-action="review12" data-id={m.id} className="soft">全轨复核与认人</button>}
  {m.status==='已整理'&&audio&&<button data-action="rematch">重识别声纹</button>}
  <button data-action="export">导出纪要</button>
  {['已整理','已中断'].includes(m.status)&&<button data-action="delete" className="danger">删除</button>}</>}

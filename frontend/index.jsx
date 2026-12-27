@@ -42,7 +42,7 @@ function Calendar({calendar,jump}){
  return <><Agenda events={calendar.events} jump={jump}>{events=>events.length?events.map(e=><div className="agenda-entry" key={e.id}><time>{e.due.slice(11,16)}</time>
  <div><h3>{e.title}</h3><small>{e.state}</small><div className="row">
  {e.mid&&<button data-action="meeting" data-id={e.mid}>查看会议</button>}
- {e.state==='已计划'?<><button data-action="joinEvent" data-id={e.id} className="primary">{e.local?'开始会议':'立即加入'}</button><button data-action="cancel" data-id={e.id}>取消日程</button></>:!e.local&&!e.mid&&<button data-action="joinEvent" data-id={e.id}>重新打开</button>}</div></div></div>):<p className="empty">当天没有安排</p>}</Agenda>
+ {e.state==='会议提及'?<button data-action="cancel" data-id={e.id}>移出日历</button>:e.state==='已计划'?<><button data-action="joinEvent" data-id={e.id} className="primary">{e.local?'开始会议':'立即加入'}</button><button data-action="cancel" data-id={e.id}>取消日程</button></>:!e.local&&!e.mid&&<button data-action="joinEvent" data-id={e.id}>重新打开</button>}</div></div></div>):<p className="empty">当天没有安排</p>}</Agenda>
  <div className="connections">{calendar.platforms.map(p=><div key={p.id}><CircleCheck size={14} color={p.running?'#81dcbb':'#77717f'}/>{p.name}<small>{p.status}</small></div>)}</div></>
 }
 let calendar, lastJump, pageName, snapshotState
@@ -90,4 +90,33 @@ export function partialView(partial){mount('partial',<Partial partial={partial}/
 export function markdown(id,text){
  if(!document.getElementById(id))return
  mount(id,<Markdown text={text}/>)
+}
+
+import {MessageProcessor} from '@a2ui/web_core'
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1'
+import {A2uiSurface,MarkdownComponentContext} from '@a2ui/react'
+import {injectStyles} from '@a2ui/react/styles'
+let disposeSurface
+function Literal({markdown}){return <span style={{whiteSpace:'pre-wrap'}}>{markdown}</span>}
+export function closeCanvas(){disposeSurface?.();disposeSurface=null}
+export function renderCanvas(d,send){
+ closeCanvas()
+ injectStyles()
+ const p=new MessageProcessor([basicCatalog])
+ for(const packet of d.packets)p.processMessages([packet])
+ const surface=p.model.surfacesMap.get(d.surface)
+ if(!surface)throw Error('画布未能载入')
+ const subscription=surface.onAction.subscribe(async event=>{
+   if(event.surfaceId!==d.surface)return
+   try{
+     const feedback=await send(event)
+     if(feedback&&p.model.surfacesMap.has(d.surface))p.processMessages([{version:'1.0',updateDataModel:{surfaceId:d.surface,path:'/status',value:feedback}}])
+   }catch(e){send({name:'error',context:{message:e.message}})}
+ })
+ disposeSurface=()=>{
+   subscription.unsubscribe()
+   if(roots.has('composition')){roots.get('composition').unmount();roots.delete('composition');elements.delete('composition')}
+   p.processMessages([{version:'1.0',deleteSurface:{surfaceId:d.surface}}])
+ }
+ mount('composition',<article className="a2ui-container"><MarkdownComponentContext.Provider value={Literal}><A2uiSurface surface={surface}/></MarkdownComponentContext.Provider></article>)
 }

@@ -205,6 +205,8 @@ class Supervisor:
         while not self.stop.is_set():
             try:self.scan();self.problem=''
             except Exception as e:self.problem=str(e)[:130]
-            self.stop.wait(1.6)
+            # Fast second sample on entry/reconnection; retain the two-signal requirement.
+            settling=any(l.count==1 and l.last in ('live','ended') for l in self.lives.copy().values())
+            self.stop.wait(.32 if settling else .85 if self.bindings else 1.0)
 
 

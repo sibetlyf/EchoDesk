@@ -69,28 +69,64 @@ def assemble(c,mid,lines,cfg,draft,history):
     proposed=[int(x) for x in re.findall(r'\[(\d{1,12})\]',draft)]
     ordered=list(dict.fromkeys([x for x in proposed if x in ids]+[i['ref'] for i in tasks]+list(ids)))
     selected=set()
+    sections={}
+    if cfg['format']=='custom':
+        chunks=re.split(r'^[ \t]*#{1,4}[ \t]+([^\n#]{1,80})$',cfg.get('template',''),flags=re.M)
+        sections={k.strip():v for k,v in zip(chunks[1::2],chunks[2::2])}
+    def plain(text):
+        return ' '.join((text or '').splitlines())
+    def cells(values):
+        return '| '+' | '.join(plain(v or '待确认').replace('|',r'\|') for v in values)+' |'
+    def render(title,refs):
+        spec=sections.get(title,'')
+        header=re.search(r'^\s*\|([^\n]+)\|\s*$',spec,re.M)
+        if not header and '表格' not in spec:return None
+        assignments=bool(re.search('任务|行动|待办|下一步|计划|分工|跟进',title))
+        fields=[v.strip() for v in header[1].split('|')] if header else (['事项','负责人','期限','状态','原文'] if assignments else ['原文','发言人','内容'])
+        if not fields or len(fields)>12 or not all(fields):raise ValueError("请核对模板表头，最多 12 列")
+        lines=[cells(fields),cells(['---']*len(fields))]
+        entries=[r for r in tasks if r['kind']=='待办'] if assignments else [dict(ref=i,text=ids[i]['text'],owner='',due='',state='') for i in refs]
+        for item in entries:
+            i=item['ref'];selected.add(i)
+            row=[]
+            for label in fields:
+                if re.search('负责人|责任人|执行人|指派',label):value=item['owner']
+                elif re.search('截止|期限|交付日|到期',label):value=item['due']
+                elif re.search('状态|进度',label):value=item['state']
+                elif re.search('引用|依据|原文|来源|编号',label):value='['+str(i)+']'
+                elif re.search('发言人|说话人',label):value=ids[i]['speaker']
+                elif re.search('时间戳|时刻',label):value=str(ids[i]['start']//16000)+' 秒'
+                elif re.search('内容|事项|决议|行动|任务|风险|说明|摘要|结论|要点|问题|描述|待办',label):value=item['text']
+                else:value=''
+                row.append(value)
+            lines.append(cells(row))
+        return '\n'.join(lines)
     def quote(i):
         l=ids[i];selected.add(i)
-        return f"- [{i}] {l['speaker'] or '发言人'} · {l['text']}"
+        return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(l['text'])}"
     def block(title):
         if re.search(r'未决|风险|阻塞|问题|冲突|待确认|疑问',title):kind='风险与未决'
         elif re.search(r'决策|决定|决议|结论|共识',title):kind='决议'
         elif re.search(r'任务|行动|待办|下一步|计划|分工|跟进',title):
             selected.update(r['ref'] for r in tasks if r['kind']=='待办')
-            return table(c,mid).split('来源快照\n\n')[-1] or '暂无有据可查的待办。'
+            return render(title,[]) or table(c,mid).split('来源快照\n\n')[-1] or '暂无有据可查的待办。'
         elif re.search(r'进度|进展|里程碑',title):
             matches=[i for i in ordered if re.search(r'完成|推进|进展|进度|已交|延期|启动|上线|暂停|已发|%|验收',ids[i]['text'])]
-            return '\n'.join(quote(i) for i in matches) or '未提及明确进度。'
+            return render(title,matches) or '\n'.join(quote(i) for i in matches) or '未提及明确进度。'
         elif re.search(r'历史|上次|前次',title):return references(history) or '未找到相关历史。'
         else:
             keep=ordered[:10] if re.search(r'重点|要点|内容|摘要|概述|议题|背景|讨论|总结',title) else [i for i in ordered if terms(title)&terms(ids[i]['text'])]
+            layout=render(title,keep)
+            if layout:return layout
             if not keep:return '本次发言中未找到直接依据。'
-            if '表格' in cfg.get('template','') or '|' in cfg.get('template',''):
+            if not sections and ('表格' in cfg.get('template','') or '|' in cfg.get('template','')):
                 selected.update(keep)
                 return '| 原文 | 发言人 | 内容 |\n|---|---|---|\n'+'\n'.join(
                     '| ['+str(i)+'] | '+(ids[i]['speaker'] or '待确认').replace('|','\\|')+' | '+ids[i]['text'].replace('|','\\|').replace('\n',' ')+' |' for i in keep)
             return '\n'.join(quote(i) for i in keep)
         refs=list(dict.fromkeys(r['ref'] for r in tasks if r['kind']==kind))
+        layout=render(title,refs)
+        if layout:return layout
         results=[quote(i) for i in refs]
         if '待确认' in title:
             for t in tasks:

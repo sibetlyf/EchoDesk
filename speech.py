@@ -69,13 +69,13 @@ def mono(samples, rate):
     return np.ascontiguousarray(samples, dtype="float32")
 
 
-def detector():
+def detector(silence=.42):
     if not (MODELS/'vad.onnx').is_file():raise ValueError('请在设置 → 离线组件安装语音包或断句模型')
     config = so.VadModelConfig()
     vad = config.silero_vad
     vad.model = str(MODELS / "vad.onnx")
     vad.threshold = 0.45
-    vad.min_silence_duration = 0.42
+    vad.min_silence_duration = silence
     vad.min_speech_duration = 0.23
     vad.max_speech_duration = 8
     config.sample_rate = RATE
