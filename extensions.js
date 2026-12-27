@@ -193,12 +193,45 @@ export async function extras(a,id,el){
   if($('libList12'))$('libList12').innerHTML=libraryRows(x.items)||'<p>没找到相关资料，换一个项目或主题试试。</p>'
   break}
  case 'allSignals':{
-   api.popup('会议联动',state.signals.map(s=>'<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.value.replace('T',' '))+'</small></div><h3>'+esc(s.label)+'</h3><p>'+esc(s.text)+'</p><div class="row">'+b(s.note?'打开文档':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程','signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+b(s.event?'移出日历':'忽略','hideSignal',s.id,'link')+'</div></article>').join('')||'<p>暂时没有需要处理的联动信息。</p>')
+   const items=state.signals
+   api.popup('会议联动','<div class="routeTabs13" role="group" aria-label="联动类型"></div><div class="routes13"></div>')
+   const tabs=document.querySelector('#dialog .routeTabs13'),box=document.querySelector('#dialog .routes13')
+   for(const [category,pattern] of [['全部',/.*/],['资料',/资料/],['日程',/日程|改期|取消|变更/],['进度',/进度/]]){
+     const list=items.filter(x=>pattern.test(x.kind))
+     if(!list.length&&category!=='全部')continue
+     const chip=document.createElement('button')
+     chip.textContent=category+' '+list.length
+     tabs.append(chip)
+     chip.onclick=()=>{
+       for(const t of tabs.children)t.setAttribute('aria-pressed',String(t===chip))
+       box.innerHTML=list.map(s=>{
+         const action=s.note?'打开文档':s.operation?'核对变更':s.kind==='变更待核对'?'查看日历':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程'
+         const value=s.operation?(s.original_due.slice(0,16).replace('T',' ')+' → '+(s.operation==='cancel'?'取消':s.value.slice(0,16).replace('T',' ')||'待确认')):s.value.replace('T',' ')
+         return '<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.note?'来自已共享笔记':value)+'</small></div><h3>'+esc(s.label)+'</h3>'+(s.note?'<blockquote>'+esc(s.value)+'</blockquote>':'')+'<p>'+esc(s.text)+'</p><div class="row">'+b(action,'signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+b(s.event?'移出日历':'忽略','hideSignal',s.id,'link')+'</div></article>'
+       }).join('')||'<p>暂时没有需要处理的联动信息。</p>'
+     }
+     if(category==='全部')chip.click()
+   }
    break}
  case 'signal':{
    const s=state.signals.find(x=>x.id===Number(id))
    if(!s)throw Error('信息已更新，请重新打开')
-   if(s.note){$('dialog').close();await api.act('openNote',String(s.note));break}
+   if(s.note){
+     $('dialog').close()
+     await api.act('openNote',String(s.note))
+     const input=$('note'),quote=s.value.replace(/^…|…$/g,'')
+     if(input&&quote){const pos=input.value.indexOf(quote);if(pos>=0){
+       input.focus();input.setSelectionRange(pos,pos+quote.length)
+       const prefix=input.value.slice(0,pos)
+       const lines=prefix.split('\n').length-1
+       input.scrollTop=Math.max(0,lines*(parseFloat(getComputedStyle(input).lineHeight)||24)-input.clientHeight/3)
+     }}
+     break}
+   if(s.kind==='变更待核对'){await api.go('calendar');break}
+   if(s.operation){
+    const cancel=s.operation==='cancel'
+    api.popup(cancel?'确认取消日程':'核对改期','<h3>'+esc(s.label)+'</h3><blockquote>'+esc(s.text)+'</blockquote><p>原定 '+esc(s.original_due.slice(0,16).replace('T',' '))+'</p>'+(cancel?'':'<label>改至<input type="datetime-local" id="changeWhen" value="'+esc(s.value.slice(0,16))+'"></label>')+'<p class="muted">只更新本机日历，不通知其他人，不自动加入会议。</p><div class="row">'+b('保留原安排','hideSignal',s.id)+b(cancel?'确认取消':'确认改期','approveSignal',s.id,cancel?'danger':'primary')+'</div>')
+    break}
    if(s.event){$('dialog').close();await api.act('calendar',s.value);break}
    if(s.kind.includes('进度')){
      const list=state.items.filter(x=>x.kind==='待办'&&x.state!=='已忽略')
@@ -206,6 +239,11 @@ export async function extras(a,id,el){
    }else{
      api.popup('安排日程','<p>'+esc(s.text)+'</p><label>标题<input id="routeTitle" value="'+esc(s.label)+'"></label><label>电脑本地时间<input type="datetime-local" id="routeWhen" value="'+esc(s.value.slice(0,16))+'"></label><p>仅记入本机日历，不打开链接或加入会议。</p>'+b('记入日历','saveSignal',id,'primary'))
    }
+   break}
+ case 'approveSignal':{
+   const due=$('changeWhen')?.value
+   await json('signals/'+id,{op:'approve',due})
+   $('dialog').close();await api.refresh();api.notify(due?'已更新原日程':'已取消本机日程')
    break}
  case 'hideSignal':case 'linkSignal':case 'saveSignal':{
    const payload=a==='hideSignal'?{op:'hide'}:a==='linkSignal'?{op:'link',target:$('routeTask').value}:{op:'save',title:$('routeTitle').value,due:$('routeWhen').value}
@@ -377,7 +415,7 @@ async function assistantUI(id=''){
  api.resetAudio()
  if($('preview'))URL.revokeObjectURL($('preview').src)
  const mid=id||d.mid,can=!!mid&&mid===d.mid&&d.routes.length&&d.ready
- const log=d.recent.map(r=>'<article><div class="row between"><small>'+esc(r.title)+'</small><span class="tag">'+esc(r.phase)+'</span></div><strong>'+esc(r.text)+'</strong><p>'+esc(r.answer)+'</p><small>'+esc(r.source+' · '+r.reason)+'</small>'+b('原话','hit',r.m+':'+r.line,'link')+'</article>').join('')
+ const log=d.recent.map(r=>'<article><div class="row between"><small>'+esc(r.title)+'</small><span class="tag">'+esc(r.phase)+'</span></div><strong>'+esc(r.text)+'</strong><p>'+esc(r.answer)+'</p><small>'+esc(r.source+' · '+r.reason)+'</small>'+b('原话','hit',r.m+':'+r.line,'link')+(r.ref?b('定位依据','hit',r.origin+':'+r.ref,'soft'):r.note?b('打开依据','openNote',r.note,'soft'):'')+'</article>').join('')
  api.popup('会中助手', '<div class="row between"><strong>点名提问 · '+(d.grant?'已授权一次':'仅生成建议')+'</strong>'+b('刷新','coLive',mid,'link')+'</div>'+
  (d.grant?'<article><p>'+esc(d.grant.cue)+' → '+esc(d.grant.answer)+'</p>'+b('立即撤销本场代答','cancelOwn',mid,'primary')+'</article>':'')+
  '<div id="ownStatus" role="status"></div>'+

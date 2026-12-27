@@ -174,38 +174,55 @@ def diarizer():
 
 
 def split_turns(samples):
-    """Intersect VAD windows with speaker transitions without duplicating overlapped audio."""
+    for start, audio, _ in attributed_turns(samples):
+        yield start, audio
+
+
+def attributed_turns(samples):
+    """Send each sample to ASR once. Reject speaker evidence on mixed segments."""
     if not (MODELS/'segmentation.onnx').is_file() or not (MODELS/'speaker.onnx').is_file() or len(samples) < RATE * 3:
-        yield 0, samples
+        yield 0, samples, False
         return
     with lock:
         turns = diarizer().process(samples).sort_by_start_time()
-    start = 0
+    starts = [0]
     for left, right in zip(turns, turns[1:]):
         if left.speaker == right.speaker:
             continue
         cut = int((left.end + right.start) * RATE / 2)
-        if cut - start >= RATE * 0.55 and len(samples) - cut >= RATE * 0.55:
-            yield start, samples[start:cut]
-            start = cut
-    yield start, samples[start:]
+        if cut - starts[-1] >= RATE * 0.55 and len(samples) - cut >= RATE * 0.55:
+            starts.append(cut)
+    for start, end in zip(starts, starts[1:] + [len(samples)]):
+        cover = {}
+        for t in turns:
+            n = max(0, min(end, int(t.end * RATE)) - max(start, int(t.start * RATE)))
+            if n:
+                cover[t.speaker] = cover.get(t.speaker, 0) + n
+        ranks = sorted(cover.values(), reverse=True)
+        mixed = len(ranks) > 1 and ranks[1] > (end - start) * .18
+        yield start, samples[start:end], mixed
 
 
 class SpeakerBank:
-    """Session-only anonymous prototypes, shared by tracks of a meeting."""
+    """Anonymous speaker numbers are session-wide, comparisons stay on one track."""
 
     def __init__(self):
         self.centers = []
 
-    def assign(self, vector):
+    def assign(self, vector, track='file'):
         if vector is None:
-            return ""
-        similarities = [float(x @ vector) for x in self.centers]
-        if similarities and max(similarities) >= 0.46:
-            i = int(np.argmax(similarities))
-            center = self.centers[i] * 0.85 + vector * 0.15
-            self.centers[i] = center / np.linalg.norm(center)
+            return '未识别'
+        matches = sorted(((float(x @ vector), i) for i, (source, x) in enumerate(self.centers)
+                          if source == track), reverse=True)
+        if matches and matches[0][0] >= .46:
+            score, i = matches[0]
+            if len(matches) > 1 and score - matches[1][0] < .07:
+                return '未识别'
+            # A weak borderline match may reuse the label but should not train the center.
+            if score >= .52:
+                center = self.centers[i][1] * .85 + vector * .15
+                self.centers[i] = track, center / np.linalg.norm(center)
         else:
             i = len(self.centers)
-            self.centers.append(vector)
+            self.centers.append((track, vector))
         return f"发言人 {i+1}"

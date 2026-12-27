@@ -1,8 +1,7 @@
 """Event driven, local live assistant. A fresh, one-shot grant is required for speech."""
 import re,time,threading,queue,io,secrets
 import soundfile as sf
-import engine,briefcase,speech,personal_voice as voice
-from analysis_engine import terms
+import engine,briefcase,speech,passages,personal_voice as voice
 
 risk=re.compile(r'金额|款|元|钱|价格|预算|费用|折扣|合同|授权|批准|同意|担保|承诺|保证|签|账户|客户|密码|地址|电话|薪|保密|机密|内部|离职|人事|转账|付款|隐私|删除|撤销|邮件|发送|不要|不对|不能|改成|更正|取消|推迟|变更|[0-9]{6}|https?|¥|[$￥%]',re.I)
 ask=re.compile(r'谁|什么|多少|何时|哪|吗|几|怎么|请问|[?？]')
@@ -13,30 +12,46 @@ def schema(c):
     c.executescript("""
     create table if not exists live_jobs(line integer primary key references lines on delete cascade,
       phase text,answer text default '',source text default '',reason text default '',created text default(datetime('now','localtime')));
+    create table if not exists grounding(
+      line integer primary key references live_jobs(line) on delete cascade,
+      note integer references notes(id) on delete cascade,
+      ref integer references lines(id) on delete cascade,
+      check ((note is null)!=(ref is null)));
+    create index if not exists grounding_note on grounding(note);
+    create index if not exists grounding_ref on grounding(ref);
+    create trigger if not exists outdated_quote before update of text,speaker on lines
+      when old.text<>new.text or old.speaker<>new.speaker begin
+        delete from live_jobs where phase='草稿' and (line=old.id or line in (select line from grounding where ref=old.id));
+    end;
+    create trigger if not exists deleted_quote before delete on lines begin
+        delete from live_jobs where phase='草稿' and line in (select line from grounding where ref=old.id);
+    end;
     update live_jobs set phase='已过期',reason='助手重新启动，未继续发言' where phase in ('分析','待播','播报中');
     """)
 
 def plan(c,line):
     cfg=engine.settings(c)
     query=line['text']
-    tokens=terms(query)
+    tokens=passages.subject_terms(query)
     hits=[]
-    def consider(text,source,weight):
-        shared=tokens&terms(text)
-        if not shared or norm(text)==norm(query) or ask.search(text):return
+    def consider(text,source,weight,ref=None,note=None):
+        shared=tokens & passages.subject_terms(text+' '+source)
+        if len(shared)<2 and not any(len(t)>=4 and not t.isdecimal() for t in shared):return
+        if norm(text)==norm(query) or ask.search(text):return
         rank=len(shared)/(len(tokens)+1)+weight
-        hits.append((rank,text[:190],source))
+        hits.append((rank,text[:190],source,ref,note))
     for x in c.execute("select * from lines where m=? and id<? order by id desc limit 80",(line['m'],line['id'])):
-        consider(x['text'],'本场 · '+str(x['start']//16000)+' 秒',.12)
+        consider(x['text'],'本场 · '+str(x['start']//16000)+' 秒',.12,x['id'])
     if cfg['recall']:
-        for x in c.execute("""select l.text,m.title from lines l join meetings m on l.m=m.id
+        for x in c.execute("""select l.id,l.text,m.title from lines l join meetings m on l.m=m.id
         where m.status='已整理' and l.m<>? order by l.id desc limit 800""",(line['m'],)):
-            consider(x['text'],'历史 · '+x['title'],0)
-    if cfg['knowledge']:
-        for doc in briefcase.docs(c,query,limit=3):consider(doc['excerpt'],'知识库 · '+doc['title'],.04)
-    if not hits:return '没有充分依据，建议现场确认。','未找到相关原话'
+            consider(x['text'],'历史 · '+x['title'],0,x['id'])
+    if cfg['knowledge'] and cfg['recall']:
+        for doc in briefcase.docs(c,query,line['m'],limit=3):
+            consider(doc['excerpt'],'知识库 · '+doc['title'],.04,note=doc['id'])
+    if not hits:return '没有充分依据，建议现场确认。','未找到相关原话',None,None
     hits.sort(key=lambda x:-x[0])
-    _,answer,source=hits[0]
+    _,answer,source,ref,note=hits[0]
     # Only learn a short discourse marker from local microphone speech with explicit opt-in.
     if cfg.get('styleLocal'):
         markers=[re.match(r'^(我这边看|我补充一下|简单说|好的|嗯|我理解的是|我先同步一下)[，, ]',x[0]) for x in c.execute(
@@ -45,7 +60,7 @@ def plan(c,line):
         if words:
             chosen=max(words,key=words.count)
             if words.count(chosen)>=2:answer=chosen+'，'+answer
-    return answer,source
+    return answer,source,ref,note
 
 def validate_text(alias,q,a):
     if not re.fullmatch(r'[\u4e00-\u9fffA-Za-z]{2,12}',alias) or not 5<=len(norm(q))<=40 or not ask.search(q):
@@ -146,14 +161,16 @@ class Assistant:
                 return
             if '这是智能助手' in norm(query):return
             if not c.execute("insert or ignore into live_jobs(line,phase) values(?,'分析')",(key,)).rowcount:return
-            answer,source=plan(c,row)
-            briefcase.event(c,mid,'检索依据',source)
+            answer,source,ref,note=plan(c,row)
+            briefcase.event(c,mid,'检索依据','已共享的知识库笔记' if note else source)
             g=self.grant
             auto=(g and epoch==g['epoch'] and g['mid']==mid and not g['pending'] and key>g['base'] and
                 not risk.search(query) and norm(query)==g['cue'] and started>self.last+30 and
                 time.monotonic()-started<4 and self.active(mid) and g['expires']>time.monotonic())
             if auto:
                 answer=g['answer'];source='本人逐字批准 · 本场一次'
+            elif ref or note:
+                c.execute('insert into grounding(line,note,ref) values(?,?,?)',(key,note,ref))
             reason='3 秒内可取消' if auto else '敏感问题 · 本人确认' if risk.search(query) else '仅建议 · 未命中有效授权'
             c.execute('update live_jobs set phase=?,answer=?,source=?,reason=? where line=?',('待播' if auto else '草稿',answer,source,reason,key))
         if auto:

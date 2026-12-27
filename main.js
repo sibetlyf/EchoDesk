@@ -106,13 +106,29 @@ function meeting(){
  (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
- '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div id="lines"></div></section>'+
+ '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div class="row range13"></div><div id="lines"></div><div class="row range13"></div></section>'+
  '<div id="agentPanel">'+roomPanel()+'</div><div data-pane="private" class="panel"><h2>私人笔记</h2><textarea id="note" placeholder="仅保存到本机，不进入纪要">'+escapeText(noteDraft??m.note)+'</textarea><div class="row">'+button('保存笔记','note')+button('语音输入','dictate')+'</div></div>'+
  '<section data-pane="actions"><h2>会议助手 · 自动提取</h2><p class="muted">已同步到工作台，核对后可导出。</p><div id="insights"></div></section>'
 }
+const rangeLength=120
+let rangeAnchor=null
+function drawTranscript(){
+ const size=state.lines.length,live=busy(current())
+ let start=rangeAnchor===null?-1:state.lines.findIndex(l=>l.id===rangeAnchor)
+ if(start<0)start=live?Math.max(0,size-rangeLength):0
+ const end=Math.min(size,start+rangeLength)
+ const controls=size<=rangeLength?'':[
+  start?button('较早发言','range13',Math.max(0,start-rangeLength)):'',
+  '<small>第 '+(start+1)+'–'+end+' 条，共 '+size+' 条</small>',
+  end<size?button('后续发言','range13',end):'',
+  end<size?button('最新发言','range13','last','soft'):''
+ ].join('')
+ document.querySelectorAll('.range13').forEach(node=>{node.innerHTML=controls;node.hidden=!controls})
+ meetingView(state,current(),live,state.lines.slice(start,end))
+}
 function updateMeeting(){
  showPane(pane)
- meetingView(state,current(),busy(current()))
+ drawTranscript()
  $('insights').innerHTML=listItems(state.items.filter(i=>i.m===mid&&i.state!=='已忽略'))||empty('暂未发现明确的事项')
  $('levels').innerHTML=Object.entries(state.levels).map(([key,val])=>'<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> </small>').join('')
 }
@@ -250,7 +266,7 @@ async function saveConfig(test){
 function signalView(limit=3){
  const cards=state.signals||[]
  if(!cards.length)return ''
- return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
+ return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.note?'打开原文':s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
 }
 function roomPanel(){
  const m=current()
@@ -268,7 +284,7 @@ function roomPanel(){
  const prompts=missing.map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
  return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
  (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
- signalView()+ (latest&&!state.paused?'<article class="suggestion12"><div class="row between"><small>'+escapeText(latest.source)+'</small>'+button('查看提问','hit',mid+':'+latest.line,'link')+'</div><strong>'+escapeText(latest.text)+'</strong><p>'+escapeText(latest.answer)+'</p><small>'+escapeText(latest.phase+' · '+latest.reason)+'</small>'+button('回复设置','coLive',mid,'link')+'</article>':'')+
+ signalView()+ (latest&&!state.paused?'<article class="suggestion12"><div class="row between"><small>'+escapeText(latest.source)+'</small>'+(latest.note?button('打开依据','openNote',latest.note,'soft'):latest.ref?button('定位依据','hit',latest.origin+':'+latest.ref,'soft'):'')+button('查看提问','hit',mid+':'+latest.line,'link')+'</div><strong>'+escapeText(latest.text)+'</strong><p>'+escapeText(latest.answer)+'</p><small>'+escapeText(latest.phase+' · '+latest.reason)+'</small>'+button('回复设置','coLive',mid,'link')+'</article>':'')+
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
@@ -408,30 +424,37 @@ function render(){
 async function refresh(full=true){
  const version=++refreshVersion
  const old=state
- const updated=await json('state?id='+mid)
+ const useCursor=!!old?.cursor&&!full
+ const patch=await json('state?id='+mid+(useCursor?'&since='+encodeURIComponent(old.cursor):''))
  if(version!==refreshVersion)return
- state=updated
+ const {newLines,...updated}=patch
+ if(newLines?.length){
+  const last=old.lines.at(-1)
+  updated.lines=old.lines.concat(newLines)
+  if(last&&newLines[0].start<last.start)updated.lines.sort((a,b)=>a.start-b.start||a.id-b.id)
+ }
+ state=useCursor?{...old,...updated}:updated
  paintPin()
  recordingView(state)
  if(full||!old){render();return}
  if(page==='meeting'){
-  if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||JSON.stringify(old.reports)!==JSON.stringify(state.reports)){render();return}
+  if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||old.reports!==state.reports){render();return}
   if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
   if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
   if($('joinStatus'))$('joinStatus').textContent=state.joinStatus||''
   if($('partial'))partialView(state.partial)
-  if(JSON.stringify(old.messages)!==JSON.stringify(state.messages)&&$('thread'))$('thread').innerHTML=threadView()
-  if((JSON.stringify(old.signals)!==JSON.stringify(state.signals)||JSON.stringify(old.suggestions)!==JSON.stringify(state.suggestions)||old.lines.length!==state.lines.length||JSON.stringify(old.followups)!==JSON.stringify(state.followups)||JSON.stringify(old.items)!==JSON.stringify(state.items))&&$('agentPanel')){
+  if(old.messages!==state.messages&&$('thread'))$('thread').innerHTML=threadView()
+  if((old.signals!==state.signals||JSON.stringify(old.suggestions)!==JSON.stringify(state.suggestions)||old.lines!==state.lines||old.followups!==state.followups||old.items!==state.items)&&$('agentPanel')){
    const temp=document.createElement('div')
    temp.innerHTML=roomPanel()
    $('agentPanel').firstElementChild.replaceWith(temp.firstElementChild)
    afterPage(page,current(),state,markdown)
    showPane(pane)
   }
-  if(old.lines.length!==state.lines.length||JSON.stringify(old.items)!==JSON.stringify(state.items))updateMeeting()
+  if(old.lines!==state.lines||old.items!==state.items)updateMeeting()
   else document.querySelectorAll('#levels progress').forEach((el,i)=>el.value=Object.values(state.levels)[i]||0)
   if(!$('levels')?.children.length&&Object.keys(state.levels).length)updateMeeting()
- }else if(['board','library','hub'].includes(page)&&(JSON.stringify(old.meetings)!==JSON.stringify(state.meetings)||JSON.stringify(old.reports)!==JSON.stringify(state.reports)||JSON.stringify(old.items)!==JSON.stringify(state.items))){
+ }else if(['board','library','hub'].includes(page)&&(old.meetings!==state.meetings||old.reports!==state.reports||old.items!==state.items)){
   render()
  }
 }
@@ -443,6 +466,7 @@ async function go(next,id=''){
  if(noteDraft!==null&&current()&&noteDraft!==current().note)await json('meeting/'+mid+'/note',{text:noteDraft})
  noteDraft=null
  navigating=true
+ if(mid!==id)rangeAnchor=null
  mid=id
  page=next
  match=-1
@@ -577,6 +601,12 @@ async function submitVoice(){
 }
 function jump(line){
  showPane('transcript')
+ if(!$('line'+line)){
+  const i=state.lines.findIndex(l=>String(l.id)===String(line))
+  if(i<0)return notify('这条发言已经更新')
+  rangeAnchor=state.lines[Math.max(0,i-30)].id
+  drawTranscript()
+ }
  const el=$('line'+line)
  if(!el)return
  document.querySelectorAll('.line.focus').forEach(node=>node.classList.remove('focus'))
@@ -585,6 +615,15 @@ function jump(line){
 }
 async function act(action,id,b){
  if(await extras(action,id,b))return
+ if(action==='range13'){
+  const last=id==='last'
+  const start=last?Math.max(0,state.lines.length-rangeLength):Number(id)
+  rangeAnchor=last&&busy(current())?null:state.lines[start]?.id??null
+  drawTranscript()
+  const anchor=last?$('lines').lastElementChild:document.querySelector('.range13')
+  anchor?.scrollIntoView({block:last?'end':'start'})
+  return
+ }
  if(action==='pin')return pinMinutes()
  if(action==='pickModel'){
   const m=JSON.parse(id)

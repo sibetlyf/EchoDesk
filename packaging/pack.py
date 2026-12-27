@@ -5,7 +5,7 @@ os.chdir(root)
 source=Path('dist/EchoDesk')
 release=Path('release')
 release.mkdir(exist_ok=True)
-setup=release/'EchoDesk-Setup-1.2.1-x64.exe'
+setup=release/'EchoDesk-Setup-1.3.0-x64.exe'
 compiler=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 for name,dst in [('SETUP','build/Setup.exe'),('REMOVE','dist/EchoDesk/Uninstall.exe')]:
  subprocess.run([str(compiler),'/nologo','/codepage:65001','/target:winexe','/platform:x64','/define:'+name,'/out:'+str(Path(dst)),

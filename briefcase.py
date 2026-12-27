@@ -1,5 +1,5 @@
 """Local context routing. Never index an unshared note or send library snippets to remote providers."""
-import json,re,hashlib
+import json,re,hashlib,passages
 from analysis_engine import terms
 
 def setup(c):
@@ -9,6 +9,7 @@ def setup(c):
  create table if not exists report_scores(mid text primary key references meetings(id) on delete cascade, audit text);
  create table if not exists agent_events(id integer primary key, mid text references meetings(id) on delete cascade,step text,detail text,created text default(datetime('now','localtime')));
  """)
+ passages.setup(c)
 def event(c,mid,step,detail):
  c.execute('insert into agent_events(mid,step,detail) values(?,?,?)',(mid,step,detail))
  c.execute('delete from agent_events where id<(select max(id)-3000 from agent_events)')
@@ -16,25 +17,12 @@ def share(c,nid,enabled):
  if enabled:
   if not c.execute('select 1 from notes where id=?',(nid,)).fetchone():raise ValueError('笔记不存在')
   c.execute('delete from unlinked where nid=?',(nid,))
-  c.execute("insert or replace into library values(?,'手动')",(nid,))
+  c.execute("insert into library values(?,'手动') on conflict(nid) do update set kind=excluded.kind",(nid,))
  else:
   c.execute("delete from library where nid=?",(nid,))
   c.execute("insert or ignore into unlinked values(?)",(nid,))
 def docs(c,query='',exclude=None,limit=8):
- tokens=terms(query)
- result=[]
- for n in c.execute("""select n.id,n.title,n.body,n.meeting,n.updated,l.kind,n.version from library l join notes n on n.id=l.nid
-    where n.meeting is null or n.meeting!=? order by n.updated desc,n.id desc""",(exclude or '',)):
-  chunks=[s.strip() for s in n['body'].splitlines() if s.strip()] or ['']
-  def score(s):
-   if not query:return 0
-   return len(tokens&terms(s))+(8 if query.lower() in s.lower() else 0)
-  head=score(n['title'])
-  best=max(chunks[:500],key=score)
-  rank=head*2+score(best)
-  if query and rank<min(2,len(tokens) or 1):continue
-  result.append(dict(id=n['id'],title=n['title'],mid=n['meeting'],excerpt=best[:260],kind=n['kind'],rank=rank,version=n['version']))
- return sorted(result,key=lambda x:-x['rank'])[:limit]
+ return passages.find(c,query,exclude,limit)
 def context(c,mid,query=''):
  meeting=c.execute("select title,status from meetings where id=?",(mid,)).fetchone()
  if not meeting:raise ValueError('会议已删除')

@@ -80,9 +80,9 @@ export function recordingView(s){
 }
 import {MeetingHeader} from './amurex/MeetingHeader'
 import {Transcript,Partial} from './yogurt/Transcript'
-export function meetingView(state,m,live){
+export function meetingView(state,m,live,visible=state.lines){
  mount('meeting-header',<MeetingHeader m={m} links={state.rooms.some(r=>r.mid===m.id)} audio={state.lines.some(l=>l.track!=='text')}/>)
- mount('lines',<Transcript lines={state.lines} live={live}/>)
+ mount('lines',<Transcript lines={visible} live={live}/>)
  partialView(state.partial)
 }
 export function partialView(partial){mount('partial',<Partial partial={partial}/>)}

@@ -102,13 +102,31 @@ with tempfile.TemporaryDirectory() as tmp:
     p.locator('#signalNotice button').wait_for()
     action('allSignals')
     assert '70%' in p.locator('#dialog').inner_text() and '星河交付方案' in p.locator('#dialog').inner_text()
+    assert p.locator('.routeCard').count()==3 and '报价单' not in p.locator('#dialog').inner_text()
     snap('linked')
+    action('close')
+    original=api('calendar')['events'][0]
+    p.locator('#manual').fill('陈可：星河评审会改到下午四点。')
+    action('append')
+    p.locator('#signalNotice button').filter(has_text='改期建议').wait_for()
+    action('allSignals')
+    p.locator('.routeTabs13 button').filter(has_text='日程').click()
+    p.locator('.routeCard').filter(has_text='改期建议').get_by_text('核对变更',exact=True).click()
+    assert p.locator('#changeWhen').input_value().endswith('16:00')
+    assert api('calendar')['events'][0]['due']==original['due']
+    action('approveSignal')
+    wait(lambda:api('calendar')['events'][0]['due'].endswith('16:00:00'))
+    assert api('calendar')['events'][0]['id']==original['id']
+    print('reschedule without duplicate PASS',flush=True)
+    p.locator('#signalNotice button').filter(has_text='改期建议').wait_for(state='hidden')
+    action('allSignals')
     p.get_by_text('查看日程',exact=True).first.click()
     p.locator('.agenda-entry').filter(has_text='星河评审会').first.wait_for()
     assert p.locator('.agenda-entry').get_by_text('移出日历',exact=True).count()==1 and len(api('calendar')['events'])==1
     go('board');p.get_by_text('会议提及 · 70%',exact=True).first.wait_for()
     action('allSignals');p.get_by_text('打开文档',exact=True).first.click()
     wait(lambda:'先导入数据' in p.locator('#note').input_value())
+    assert '先导入数据' in p.locator('#note').evaluate('(e)=>e.value.slice(e.selectionStart,e.selectionEnd)')
     print('live -> agenda + progress + previous document PASS',flush=True)
     go('hub');action('new');p.locator('#mode').select_option('file')
     p.locator('#file input').set_input_files(str(sample))
@@ -126,6 +144,25 @@ with tempfile.TemporaryDirectory() as tmp:
     p.locator('#person12').fill('本机测试甲');action('fix12')
     wait(lambda:api('state?id='+api('state')['meetings'][0]['id'])['lines'][0]['speaker']=='本机测试甲')
     print('full local re-read + Ali JSON speaker ID + manual label PASS',flush=True)
+    action('close');go('hub');action('offline');p.locator('#manual').wait_for()
+    target=api('state')['meetings'][0]['id']
+    start=time.monotonic()
+    api('room/'+target+'/line',dict(text='\n'.join('郑青：校验第%04d段录音'%i for i in range(3600))))
+    p.get_by_text('校验第3599段录音',exact=True).wait_for(timeout=22000)
+    took=time.monotonic()-start
+    assert p.locator('#lines .line').count()==120
+    p.locator('#find').fill('校验第0002段录音')
+    action('find')
+    p.locator('#lines .focus').filter(has_text='校验第0002段录音').wait_for()
+    p.get_by_text('后续发言',exact=True).first.click()
+    p.get_by_text('校验第0120段录音',exact=True).wait_for()
+    p.get_by_text('最新发言',exact=True).first.click()
+    p.get_by_text('校验第3599段录音',exact=True).wait_for()
+    target=api('state')['meetings'][0]['id']
+    api('room/'+target+'/line',dict(text='郑青：这是增量测试结尾'))
+    p.get_by_text('这是增量测试结尾',exact=True).wait_for()
+    assert p.locator('#lines .line').count()==120
+    print('3600 rows append to UI seconds',round(took,2),'search + paging + delta PASS',flush=True)
     assert not errors,errors
    except Exception:
     print('errors',errors,p.locator('#dialog').inner_text()[:420] if p.locator('dialog[open]').count() else '',flush=True)
@@ -133,3 +170,5 @@ with tempfile.TemporaryDirectory() as tmp:
    finally:b.close()
  finally:
   proc.terminate();proc.wait(timeout=8)
+  # Windows can keep mapped SQLite files busy briefly after process exit.
+  time.sleep(.6)

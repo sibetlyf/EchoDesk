@@ -153,17 +153,41 @@ def process(path,track,cfg,people,progress,cloud=None):
 
 def textkey(x):return re.sub('[\\W_]','',x.casefold())
 def align(original,proposal):
-    available={r['id']:r for r in original}
-    pairs=[]
-    for row in proposal:
-        overlaps=[]
-        for i,old in available.items():
-            if old['track']!=row['track']:continue
+    # Keep only intervals which can still overlap the next candidate on this track.
+    # Order the result like the proposal even if the provider delivered it unsorted.
+    by_track=defaultdict(list)
+    for line in original:by_track[line['track']].append(line)
+    for group in by_track.values():group.sort(key=lambda r:r['start'])
+    active=defaultdict(dict);next_idx=defaultdict(int);taken=set()
+    pairs=[None]*len(proposal)
+    for index in sorted(range(len(proposal)),key=lambda i:proposal[i]['start']):
+        row=proposal[index];track=row['track']
+        group=by_track[track];window=active[track];pos=next_idx[track]
+        while pos<len(group) and group[pos]['start']<row['stop']:
+            old=group[pos];window[old['id']]=old;pos+=1
+        next_idx[track]=pos
+        best=(0,0)
+        for i,old in list(window.items()):
+            if old['stop']<=row['start']:
+                del window[i]
+                continue
             duration=min(old['stop'],row['stop'])-max(old['start'],row['start'])
-            if duration>0:overlaps.append((duration,i))
-        old=available.pop(max(overlaps)[1]) if overlaps else None
-        pairs.append((row,old))
-    return pairs,list(available.values())
+            if duration>0:best=max(best,(duration,i))
+        old=window.pop(best[1]) if best[0] else None
+        if old:taken.add(old['id'])
+        pairs[index]=(row,old)
+    return pairs,[r for r in original if r['id'] not in taken]
+
+KEYS=re.compile(r'\d+(?:[.:：]\d+)?[%％]?|(?:下下|下|本)?(?:周|星期)[一二三四五六日天]|(?:明天|后天|今天|明早|今晚)|(?:上午|下午|中午|晚上|凌晨)|(?:百分之)?[零一二三四五六七八九十百千万亿两]+(?:[年月日号点时分天万元台份个]|季度)|百分之[零一二三四五六七八九十百两]+|不再|不必|未完成|未通过|取消|撤回|否决|不同意|不能|无需|不用|暂缓|暂不|延期|不批准|不允许|未确认')
+def material_change(before,after):
+    if KEYS.findall(before)!=KEYS.findall(after):return '时间、数字或结论有变化，请核对'
+    if len(before)>6 and before!=after:
+        # A short local change late in a long call must not be hidden by an identical prefix.
+        pairs=Counter(zip(before,before[1:]))
+        other=Counter(zip(after,after[1:]))
+        if 2*sum((pairs&other).values())<.57*(len(before)+len(after)-2):
+            return '局部发言差异较大，请人工核对'
+    return ''
 
 def reconcile(c,mid,original,proposal,insert,force=False):
     """Keep existing IDs for overlaps. Never remove rows that anchor edits, quotes or actions."""
@@ -176,13 +200,24 @@ def reconcile(c,mid,original,proposal,insert,force=False):
         after=''.join(textkey(x['text']) for x in proposal if x['track']==track)
         if not after:return False,'轨道复核没有返回正文'
         if not force and (len(after)<len(before)*.85 or len(after)>max(len(before)*1.4,12)):return False,'识别长度变化较大，请人工对比'
-        # Use bounded snippets for long meetings to avoid quadratic full-text diffs.
-        if not force and len(before)>6 and SequenceMatcher(None,before[:1000],after[:1000],autojunk=False).ratio()<.66:
+        if not force:
+            change=material_change(before,after)
+            if change:return False,change
+        # Bound expensive comparisons even for repeated verbatim scripts.
+        if not force and before[:1000]!=after[:1000] and len(before)>6 and SequenceMatcher(None,before[:1000],after[:1000],autojunk=False).ratio()<.66:
             return False,'录音内容变化较大，请人工对比'
     protected={r[0] for r in c.execute("""select line from items where state!='待核对' or id in (select id from human_items)
         union select line from fixed_names""")}
     protected.update(r[0] for r in c.execute("select line from signal_cards where hidden=1 or target is not null union select target.line from signal_cards sc join items target on target.id=sc.target"))
-    if protected.intersection(r['id'] for r in base):return False,'已有人工确认的信息，保留原稿并提供对照'
+    protected.update(r[0] for r in c.execute("select evidence from items where evidence is not null"))
+    protected.update(r[0] for r in c.execute("select line from event_origin where line is not null"))
+    preserved=set()
+    for new,old in pairs:
+        if old and old['id'] in protected:
+            if old['text']!=new['text'] or old['speaker']!=new['speaker']:
+                return False,'已有人工确认或关联信息，保留原稿并提供对照'
+            preserved.add(old['id'])
+    if protected.intersection(r['id'] for r in removed):return False,'保留已有人工确认的发言'
     if removed and any(c.execute('select 1 from event_origin where line=?',(r['id'],)).fetchone() for r in removed):return False,'有关联日程，请保留原稿'
     anchors={r[0] for r in c.execute("select line from marks union select line from live_jobs")}
     if any(r['id'] in anchors for r in removed) or (removed and c.execute("select 1 from messages where mid=?",(mid,)).fetchone()):
@@ -193,12 +228,16 @@ def reconcile(c,mid,original,proposal,insert,force=False):
             if not old:continue
             if old['speaker'] and not old['speaker'].startswith('发言人 ') and old['speaker']!='未识别' and new['speaker']!=old['speaker']:
                 return False,'已识别姓名发生变化，请核对'
-            if re.findall(r'\d+(?:\.\d+)?|周[一二三四五六日天]',old['text'])!=re.findall(r'\d+(?:\.\d+)?|周[一二三四五六日天]',new['text']):
-                return False,'时间或数字有变化，请核对'
+            change=material_change(old['text'],new['text'])
+            if change:return False,change
     for old in removed:c.execute('delete from lines where id=?',(old['id'],))
     for row,old in pairs:
-        if old:c.execute("delete from items where line=?",(old['id'],))
+        if old and old['id'] not in preserved:c.execute("delete from items where line=?",(old['id'],))
     for row,old in pairs:
+        if old and old['id'] in preserved:
+            row['id']=old['id']
+            c.execute("update lines set start=?,stop=? where id=?",(row['start'],row['stop'],old['id']))
+            continue
         line=insert(mid,row['track'],row['start'],row['stop'],row['text'],speaker=row['speaker'],connection=c,replace_id=old['id'] if old else None)
         c.execute('update lines set score=? where id=?',(row['score'],line))
         row['id']=line

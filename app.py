@@ -14,12 +14,13 @@ from speech import (
 )
 from analysis_engine import facts, search, related_action
 import engine
+import sync_state
 import copilot, personal_voice, io, review, json, hashlib, radar
 import cloud_audio
 import model_store
 import llm_store
 import desktop_voice
-from speech import SpeakerBank, split_turns
+from speech import SpeakerBank, attributed_turns
 import auto_join
 import native_meeting as native
 from assistant_tools import prepare, clients, validate_schedule, tick
@@ -96,6 +97,7 @@ def init():
         briefcase.setup(c)
         callwatch.setup(c)
         surfaces.schema(c)
+        sync_state.setup(c)
         cols = {r[1] for r in c.execute("pragma table_info(calendar)")}
         if "auto" not in cols:
             c.execute("alter table calendar add column auto integer default 0")
@@ -156,7 +158,7 @@ def add_line(
             if vector is not None
             else (None, None)
         )
-        speaker = speaker or name or (bank.assign(vector) if bank else "")
+        speaker = speaker or name or (bank.assign(vector,track) if bank else "")
         if replace_id is not None:
             if not c.execute("update lines set start=?,stop=?,speaker=?,text=? where m=? and id=? and track=?",
                 (start,stop,speaker,text.strip(),mid,replace_id,track)).rowcount:raise ValueError('原文已变化')
@@ -210,8 +212,8 @@ def decode(mid, track, offset, chunk, bank, cfg):
         with db() as c:now=engine.settings(c)
         if not now.get('audioConsent') or now['audioURL']!=cfg['audioURL'] or not now['cloudAudio']:
             raise ValueError('云端语音授权已更改，停止上传。可切换本地模型补转')
-    turns = split_turns(chunk) if cfg["diarize"] else [(0, chunk)]
-    for start, samples in turns:
+    turns = attributed_turns(chunk) if cfg["diarize"] else [(0, chunk, False)]
+    for start, samples, mixed in turns:
         text = cloud_audio.transcribe(samples,cfg) if cfg.get("cloudAudio") else transcribe(samples, cfg["language"], cfg["dictionary"], cfg["asr"])
         if text:
             key=add_line(
@@ -220,10 +222,10 @@ def decode(mid, track, offset, chunk, bank, cfg):
                 offset + start,
                 offset + start + len(samples),
                 text,
-                embedding(samples),
+                None if mixed else embedding(samples),
                 bank=bank,
             )
-            if track=='system' and current and current.mid==mid:
+            if not mixed and track=='system' and current and current.mid==mid:
                 lag=max(0,(current.frames.get(track,0)-offset-start-len(samples))/RATE)
                 live.submit(mid,key,lag)
 
@@ -655,19 +657,21 @@ def state():
             if cap
             else None
         )
-        return jsonify(
+        cursor=sync_state.Cursor(c,mid,TOKEN,request.args.get("since"))
+        result=dict(cursor=cursor.value,
             recording=recording,
-            signals=radar.cards(c,mid) if cfg["agent"] else [],
+            signals=None if not cursor.dirty('signals') else radar.cards(c,mid) if cfg["agent"] else [],
             revision=rows(c,"select phase,progress,detail,source from rereads where mid=?",(mid,)),
-            suggestions=rows(c,"""select j.*,l.text from live_jobs j join lines l on l.id=j.line
+            suggestions=rows(c,"""select j.*,l.text,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
+                left join grounding g on g.line=j.line left join lines e on e.id=g.ref
                 where l.m=? order by j.line desc limit 1""",(mid,)) if mid and cfg['agent'] else [],
             model=cfg["model"] if cfg["provider"]!="rules" else "",
-            shared=[r[0] for r in c.execute('select nid from library')],
+            shared=None if not cursor.dirty('notes') else [r[0] for r in c.execute('select nid from library')],
             audioReady=(cfg.get("cloudAudio") or model_store.ready(cfg["asr"])) and (model_store.BASE/"vad.onnx").is_file(),
             settings=cfg,
             hotkeyStatus=desktop_voice.status,
-            notes=rows(c, "select * from notes order by updated desc,id desc"),
-            followups=rows(
+            notes=None if not cursor.dirty('notes') else rows(c, "select * from notes order by updated desc,id desc"),
+            followups=None if not cursor.dirty('history') else rows(
                 c,
                 """select i.id,i.text,i.owner,i.due,m.title,l.m,i.line
                 from items i join lines l on l.id=i.line join meetings m on m.id=l.m
@@ -685,7 +689,7 @@ def state():
                 "select 1 from agent_pauses where mid=?", (mid,)
             ).fetchone()
             else [],
-            rooms=rows(c, "select mid from rooms"),
+            rooms=None if not cursor.dirty('meetings') else rows(c, "select mid from rooms"),
             joinStatus=(
                 c.execute(
                     "select state from calendar where mid=? order by id desc limit 1",
@@ -693,27 +697,28 @@ def state():
                 ).fetchone()
                 or [""]
             )[0],
-            reports=rows(
+            reports=None if not cursor.dirty('reports') else rows(
                 c,
                 "select r.*,p.nid from reports r left join publications p on r.mid=p.mid join meetings m on r.mid=m.id order by m.rowid desc",
             ),
             paused=bool(
                 c.execute("select 1 from agent_pauses where mid=?", (mid,)).fetchone()
             ),
-            messages=rows(
+            messages=None if not cursor.dirty('messages') else rows(
                 c,
                 "select * from messages where mid=? order by id desc limit 30",
                 (mid,),
             ),
-            partial=current.partial.copy()
-            if current and current.mid == mid and not current.paused.is_set()
+            partial=cap.partial.copy()
+            if cap and cap.mid == mid and not cap.paused.is_set()
             else {},
-            meetings=rows(c, "select * from meetings order by rowid desc"),
-            lines=rows(c, "select * from lines where m=? order by start,id", (mid,)),
-            items=rows(c, ITEMS + "order by i.id desc"),
-            voices=rows(c, "select id,name,created from voices order by id desc"),
-            levels=current.levels.copy() if current and current.mid == mid else {},
+            meetings=None if not cursor.dirty('meetings') else rows(c, "select * from meetings order by rowid desc"),
+            **cursor.transcript(c,mid),
+            items=None if not cursor.dirty('items') else rows(c, ITEMS + "order by i.id desc"),
+            voices=None if not cursor.dirty('voices') else rows(c, "select id,name,created from voices order by id desc"),
+            levels=cap.levels.copy() if cap and cap.mid == mid else {},
         )
+        return jsonify({key:value for key,value in result.items() if value is not None or key=='recording'})
 
 
 @app.post("/api/meeting")
@@ -815,7 +820,7 @@ def rematch(mid):
         vector = embedding(samples)
         name, score = identify(vector, known, threshold)
         if not name:
-            name = bank.assign(vector)
+            name = bank.assign(vector,line["track"])
         result.append((name or "", score, line))
     with db() as c:
         c.execute("begin immediate")
@@ -829,7 +834,7 @@ def rematch(mid):
             )
             for kind, content, owner, _ in facts(line["text"], name):
                 if kind == "待办" and (owner == name or not owner):
-                    if owner.startswith("发言人 "):
+                    if owner.startswith("发言人 ") or owner=="未识别":
                         owner = ""
                     c.execute(
                         """update items set owner=? where line=? and text=? and kind='待办'
@@ -837,7 +842,7 @@ def rematch(mid):
                         (owner, line["id"], content, line["speaker"]),
                     )
     return jsonify(
-        count=sum(bool(n) and not n.startswith("发言人 ") for n, _, _ in result),
+        count=sum(bool(n) and n!="未识别" and not n.startswith("发言人 ") for n, _, _ in result),
         total=len(result),
     )
 
@@ -981,7 +986,9 @@ def signal_action(key):
         c.execute('begin immediate')
         card=c.execute("select * from signal_cards where id=? and hidden=0",(key,)).fetchone()
         if not card:raise ValueError('建议已经处理或原文已更新')
-        if d['op']=='save':
+        if d['op']=='approve':
+            radar.approve_change(c,key,d.get('due'))
+        elif d['op']=='save':
             if card['kind'] not in ('日程建议','日程冲突'):raise ValueError('该建议不是日程')
             title=d['title'].strip()[:100]
             due=datetime.fromisoformat(d['due'])
@@ -1644,7 +1651,8 @@ def assistant():
         return jsonify(ok=True)
     with db() as c:
         profile=c.execute('select created from personal').fetchone()
-        recent=rows(c,"""select j.*,l.m,l.text,m.title from live_jobs j join lines l on l.id=j.line
+        recent=rows(c,"""select j.*,l.m,l.text,m.title,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
+              left join grounding g on g.line=j.line left join lines e on e.id=g.ref
               join meetings m on l.m=m.id where (?='' or l.m=?) order by j.line desc limit 15""",(request.args.get('mid',''),)*2)
     cap=current
     return jsonify(created=profile[0] if profile else '',script=personal_voice.script,ready=personal_voice.ready(),

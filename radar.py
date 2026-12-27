@@ -2,7 +2,7 @@
 from datetime import datetime,timedelta
 import re
 from analysis_engine import terms
-import engine
+import engine,passages
 from difflib import SequenceMatcher
 NUM='零一二三四五六七八九'
 EVENT=re.compile('开会|例会|评审|复盘|周会|晨会|会议|约个会|评估会|对齐会|同步会|碰头|讨论会|开个会|培训|面试|演示会|站会')
@@ -57,14 +57,33 @@ def schema(c):
     create index if not exists signals_by_task on signal_cards(target,id);
     create table if not exists event_origin(event integer primary key references calendar on delete cascade,
         mid text references meetings on delete cascade, line integer references lines on delete set null);
+    create table if not exists schedule_change(
+        card integer primary key references signal_cards on delete cascade,
+        event integer references calendar on delete cascade,
+        original_title text not null,original_due text not null,operation text not null);
+    create index if not exists schedule_event on schedule_change(event);
+    create trigger if not exists hide_removed_changes before delete on calendar begin
+        update signal_cards set hidden=1 where id in (select card from schedule_change where event=old.id);
+    end;
+    create trigger if not exists suppress_old_changes after update of state,due,title on calendar
+        when new.state!=old.state or new.due!=old.due or new.title!=old.title begin
+        update signal_cards set hidden=1 where id in (select card from schedule_change where event=new.id);
+    end;
     create trigger if not exists drop_auto_event before delete on meetings begin
         delete from calendar where id in(select event from event_origin where mid=old.id) and state in ('会议提及','已取消');
     end;
     """)
 def progress(text):
-    if re.search('预计|计划|希望|争取|要求|目标|如果|需要|是否|[？?]|不能|没有完成|吗|尚未达到',text):return ''
-    m=PROGRESS.search(text)
-    if not m:return ''
+    if re.search('预计|计划|希望|争取|要求|目标|如果|需要|是否|[？?]|不能|没有完成|吗|尚未达到|还没达到|没到|不到|未达到|不超过|至少|最多|大约|约为',text):return ''
+    matches=list(PROGRESS.finditer(text))
+    if not matches:return ''
+    percents=[m for m in matches if m[1] or m[2]]
+    # "已完成了百分之七十" is partial, and two percentages may belong to
+    # different tasks. Never turn an invalid percentage into a completion.
+    if re.search(r'[%％]|百分之',text):
+        if len(percents)!=1 or re.search(r'\d[.．]\d|百分之[^，。]*点|未完成|还没完成',text):return ''
+        m=percents[0]
+    else:m=matches[0]
     if m[1] or m[2]:
         if not re.search('完成|进度|进展|推进|已做|达到',text):return ''
         try:n=number(m[1] or m[2])
@@ -75,6 +94,62 @@ def progress(text):
 def topic(text):
     return terms(re.sub('我负责|跟进|负责|完成|进度|已经|交付|提交|安排|任务|还没|进展|整理|周[一二三四五六日]|上次|我们|目前|百分之|现在|报告一下',' ',text))
 
+CHANGE=re.compile(r'取消|不开了|不用开|改到|改为|改成|改期|推迟|提前到|移到|改在|顺延|延期')
+def agenda_change(c,mid,line,phrase,now):
+    """Suggest changes only to existing local mentions. Never touch auto-join bookings."""
+    edit=CHANGE.search(phrase)
+    if not edit:return False
+    if not EVENT.search(phrase) and not re.search(r'刚才那场|刚才的会|刚才那个会|这场会|那场会',phrase):return False
+    if re.search(r'不取消|别取消|不要取消|不再取消|不会取消|不改期|不改到|不推迟|不延期|照常|保持原定',phrase):return True
+    candidates=[]
+    for row in c.execute("""select e.* from calendar e join event_origin o on o.event=e.id
+            where o.mid=? and e.state='会议提及' and e.due>? and e.url='' and e.auto=0
+            order by e.id desc limit 100""",(mid,now.isoformat(timespec='seconds'))):
+        title=row['title'].strip('。！ ，')
+        if len(title)>=2 and title in phrase:score=100+len(title)
+        else:score=len(terms(title)&terms(phrase))
+        if score or re.search('刚才|这场|那场',phrase):candidates.append((score,row))
+    candidates.sort(key=lambda t:-t[0])
+    unique=candidates and (len(candidates)==1 or candidates[0][0]>candidates[1][0])
+    if not unique:
+        c.execute("insert or ignore into signal_cards(mid,line,kind,label,value) values(?,?,'变更待核对',?,'未找到唯一的原日程')",(mid,line,phrase[:150]))
+        return True
+    event=candidates[0][1]
+    cancelled=edit[0] in ('取消','不开了','不用开')
+    target=''
+    if not cancelled:
+        fragment=phrase[edit.end():]
+        if not DATE.search(fragment) and TIME.search(fragment):
+            fragment=event['due'][:10]+' '+fragment
+        target=when(fragment,now) or ''
+    kind='取消建议' if cancelled else '改期建议'
+    change=c.execute("insert or ignore into signal_cards(mid,line,kind,label,value) values(?,?,?,?,?)",(mid,line,kind,event['title'],target))
+    if change.rowcount:
+        c.execute("insert into schedule_change values(?,?,?,?,?)",(change.lastrowid,event['id'],event['title'],event['due'],'cancel' if cancelled else 'move'))
+    return True
+
+def approve_change(c,key,due):
+    row=c.execute("""select p.* from schedule_change p join calendar e on e.id=p.event
+       join signal_cards s on s.id=p.card and s.hidden=0
+       where p.card=? and e.due=p.original_due and e.title=p.original_title
+       and e.state='会议提及' and e.auto=0 and e.url=''""",(key,)).fetchone()
+    if not row:raise ValueError('原日程已变化，请重新查看')
+    if row['operation']=='cancel':
+        c.execute("update calendar set state='已取消' where id=?",(row['event'],))
+    else:
+        try:date=datetime.fromisoformat(due)
+        except (ValueError,TypeError):raise ValueError('请选择日期和时间')
+        if date.tzinfo or date<=datetime.now():raise ValueError('请选择将来的本机时间')
+        stamp=date.isoformat(timespec='seconds')
+        if stamp==row['original_due']:raise ValueError('请选择不同的时间')
+        if c.execute("""select 1 from calendar where id!=? and state in ('已计划','会议提及')
+            and abs(strftime('%s',due)-strftime('%s',?))<1800 limit 1""",(row['event'],stamp)).fetchone():
+            raise ValueError('前后半小时内已有日程，原时间已保留')
+        c.execute('update calendar set due=? where id=?',(stamp,row['event']))
+        c.execute("update signal_cards set value=? where event=? and kind='日程'",(stamp,row['event']))
+    c.execute("insert into ops(mid,kind,summary) select mid,'日程变更',? from signal_cards where id=?",
+              (row['original_title']+' · '+row['original_due']+' → '+('已取消' if row['operation']=='cancel' else stamp),key))
+
 def route(c,mid,line,speaker,text,allow_event=False,now=None):
     cfg=engine.settings(c)
     if not cfg.get('agent') or c.execute('select 1 from agent_pauses where mid=?',(mid,)).fetchone():return
@@ -84,17 +159,12 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None):
         c.execute("""insert or ignore into signal_cards(mid,line,kind,label,value,note,target,event)
             values(?,?,?,?,?,?,?,?)""",(mid,line,kind,label[:150],value[:250],links.get('note'),links.get('target'),links.get('event')))
     if cfg['knowledge'] and cfg['recall'] and re.search(r'上次|之前|文档|资料|方案|文件|表格|附件|清单|报告|纪要|《|PPT|Excel|Word',text,re.I):
-        matches=[]
-        tokens=terms(text)
-        for n in c.execute("select n.title,n.id from library l join notes n on l.nid=n.id where n.meeting is null or n.meeting!=? order by n.updated desc limit 1500",(mid,)):
-            title=n['title'];norm=re.sub(r'\.\w+$','',title).strip('《》 ')
-            overlap=len(terms(norm)&tokens)
-            if len(norm)>=3 and (norm.lower() in text.lower() or overlap>=max(3,len(terms(norm))*.66)):
-                matches.append((overlap,n['id'],title))
-        for score,nid,title in sorted(matches,reverse=True)[:2]:card('资料',title,'已共享 · 打开原文',note=nid)
+        for match in passages.find(c,text,mid,2,live=True):
+            card('资料',match['title'],match['excerpt'] or '打开原文',note=match['id'])
     for phrase in re.split('[。；;！\n]',text):
         if not phrase:continue
-        if EVENT.search(phrase) and (DATE.search(phrase) or TIME.search(phrase) or '改期' in phrase):
+        changed=agenda_change(c,mid,line,phrase,now)
+        if not changed and EVENT.search(phrase) and (DATE.search(phrase) or TIME.search(phrase) or '改期' in phrase):
             due=when(phrase,now)
             title=re.sub(r'^(那就|我们|确定|定在|安排|定于|在|请大家|召开|举行|开(?=.{2,}会)|，|、|,|\s)+','',TIME.sub('',DATE.sub('',phrase))).strip(' ，,')
             title=(title or '会议安排')[:54]
@@ -126,7 +196,8 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None):
         card('任务进度' if hit else '进度待关联',hit[2] if hit else phrase,value,target=hit[1] if hit else None)
 
 def cards(c,mid):
-    return [dict(x) for x in c.execute("""select s.*,l.text,l.start from signal_cards s join lines l on l.id=s.line
+    cfg=engine.settings(c)
+    return [dict(x) for x in c.execute("""select s.*,l.text,l.start,p.original_due,p.operation from signal_cards s join lines l on l.id=s.line left join schedule_change p on p.card=s.id
         left join calendar e on e.id=s.event left join library b on b.nid=s.note
-        where (?='' or s.mid=?) and s.hidden=0 and (s.kind!='资料' or b.nid is not null)
-        and (s.kind!='日程' or e.state='会议提及') order by s.id desc limit 40""",(mid,mid))]
+        where (?='' or s.mid=?) and s.hidden=0 and (s.kind!='资料' or (? and b.nid is not null))
+        and (s.kind!='日程' or e.state='会议提及') order by s.id desc limit 40""",(mid,mid,cfg['knowledge'] and cfg['recall']))]

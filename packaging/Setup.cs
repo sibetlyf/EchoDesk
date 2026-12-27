@@ -73,7 +73,7 @@ class Setup {
   Application.EnableVisualStyles();
   var f=new Form{Text="安装回声 · EchoDesk",ClientSize=new Size(540,243),StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,Font=new Font("Microsoft YaHei UI",10),BackColor=Color.FromArgb(24,22,32),ForeColor=Color.White};
   var title=new Label{Text="回声    EchoDesk",Left=27,Top=25,AutoSize=true,Font=new Font(f.Font.FontFamily,18,FontStyle.Bold)};
-  var msg=new Label{Left=29,Top=81,Width=492,Height=74,Text="本地会议助手  ·  1.2.1  ·  Windows x64\r\n仅安装程序。模型可稍后下载、导入或使用云服务。\r\n"+Base};
+  var msg=new Label{Left=29,Top=81,Width=492,Height=74,Text="本地会议助手  ·  1.3.0  ·  Windows x64\r\n仅安装程序。模型可稍后下载、导入或使用云服务。\r\n"+Base};
   var bar=new ProgressBar{Left=30,Width=475,Top=155,Height=6};
   var start=new Button{Text="开始安装",Left=382,Top=179,Width=125,Height=39,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(130,58,222)};
   f.Controls.AddRange(new Control[]{title,msg,bar,start});
@@ -85,7 +85,7 @@ class Setup {
     var progress=new Progress<int>(p=>bar.Value=p);
     await Task.Run(()=>Extract(Base,progress));
     using(var k=Registry.CurrentUser.CreateSubKey(Reg)){
-     k.SetValue("DisplayName","回声 EchoDesk");k.SetValue("DisplayVersion","1.2.1");k.SetValue("InstallLocation",Base);
+     k.SetValue("DisplayName","回声 EchoDesk");k.SetValue("DisplayVersion","1.3.0");k.SetValue("InstallLocation",Base);
      k.SetValue("DisplayIcon",Path.Combine(Base,"EchoDesk.exe"));
      k.SetValue("UninstallString","\""+Path.Combine(Base,"Uninstall.exe")+"\"");
     }

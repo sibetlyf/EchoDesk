@@ -34,6 +34,36 @@ class SecondPass(unittest.TestCase):
         self.assertFalse(review.reconcile(c,self.mid,original,proposal,app.add_line)[0])
         c.execute("update items set state='已确认'")
         self.assertFalse(review.reconcile(c,self.mid,original,proposal,app.add_line,True)[0])
+ def test_live_tracks(self):
+    bank=speech.SpeakerBank()
+    with app.db() as c:cfg=engine.settings(c)
+    a=sample('zh_sample.wav')[:80000];b=sample('jfk.wav')[:80000]
+    t=time.perf_counter()
+    for i,(track,audio) in enumerate([('system',a),('system',b),('system',a),('mic',a)]):
+        app.decode(self.mid,track,i*80000,audio,bank,cfg)
+    with app.db() as c:rows=app.rows(c,'select * from lines order by start')
+    labels=[r['speaker'] for r in rows]
+    print('live A-B-A | mic A',labels,round(time.perf_counter()-t,2),'seconds',flush=True)
+    # A single VAD input can contain more than one diarization window. Short
+    # evidence may abstain but must never switch identities within the same clip.
+    for index,expected in enumerate([1,2,1,3]):
+        found={r['speaker'] for r in rows if r['start']//80000==index}
+        self.assertEqual(found-{'未识别'},{'发言人 '+str(expected)})
+    x,y=np.eye(2,dtype='float32')
+    other=speech.SpeakerBank()
+    other.assign(x);other.assign(y)
+    self.assertEqual(other.assign((x+y)/np.sqrt(2)),'未识别')
+    self.assertEqual(other.assign(None),'未识别')
+
+ def test_mixed(self):
+    from types import SimpleNamespace as S
+    turns=[S(speaker=0,start=0,end=3.9),S(speaker=1,start=.1,end=4)]
+    with patch.object(speech,'diarizer') as model:
+        model.return_value.process.return_value.sort_by_start_time.return_value=turns
+        chunks=list(speech.attributed_turns(np.ones(64000,dtype='float32')))
+        self.assertTrue(all(t[2] for t in chunks))
+        self.assertEqual(sum(len(t[1]) for t in chunks),64000)
+
  def test_ali(self):
     a=sample('zh_sample.wav')[:80000];b=sample('jfk.wav')[:80000]
     sf.write(app.audio_path(self.mid,'system'),np.concatenate([a,b,a]),16000)
