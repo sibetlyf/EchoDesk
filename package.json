@@ -1,0 +1,20 @@
+{
+  "name": "echo-local-ui",
+  "private": true,
+  "scripts": {
+    "build": "esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js"
+  },
+  "dependencies": {
+    "clsx": "2.1.1",
+    "dompurify": "^3.5.2",
+    "gridstack": "^12.6.0",
+    "gsap": "^3.15.1",
+    "lucide-react": "0.468.0",
+    "marked": "^15.0.12",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

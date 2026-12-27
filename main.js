@@ -1,0 +1,738 @@
+import {extension,toolbar,extras,pulse,afterPage} from './extensions.js'
+import {markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,partialView} from './workspace.js'
+const platforms=['腾讯会议','移动会议','飞书会议','钉钉会议'].map((name,i)=>({name,id:['wemeet','cloudvideo','feishu','dingtalk'][i]}))
+let agendaTarget
+function validateMeetingCode(input){
+ const code=String(input||'').replace(/[ -]/g,'')
+ return {code,ok:/^[0-9]{6,11}$/.test(code)&&!/^0+$/.test(code)}
+}
+function extractMeetingCode(text){
+ const m=text.match(/(?:会议号|会议码|#腾讯会议|移动会议|会议\s*ID|Meeting ID)[：:\s]+([0-9][0-9 -]{5,14})/i)
+ return {code:m?.[1]?.trim()}
+}
+function inviteFields(local=false){
+ return '<label>会议平台<select name="platform"><option value="">根据链接识别</option>'+(local?'<option value="local">线下会议 · 仅到点建档</option>':'')+platforms.map(x=>option(x.id,x.name,'')).join('')+'</select></label><label>邀请链接或会议号<input id="roomLink" name="url" placeholder="可粘贴整段邀请，纯数字需选平台"></label>'
+}
+function invitationData(form){
+ const d=Object.fromEntries(new FormData(form))
+ if(d.platform==='local'){d.url='';return d}
+ const url=d.url.trim()
+ const links=[...url.matchAll(/https:\/\/[^\s，。；、<>]+/g)]
+ if(links.length>1)throw Error('检测到多个链接，请只保留本次邀请')
+ if(links.length){
+  d.url=links[0][0]
+  const host=new URL(d.url).hostname
+  const target={'meeting.tencent.com':'wemeet','meeting.qq.com':'wemeet','vc.feishu.cn':'feishu','meeting.dingtalk.com':'dingtalk'}[host]
+  if(d.platform&&target!==d.platform)throw Error('平台与邀请链接不一致，请核对')
+  const labeled=url.match(/(?:会议号|会议码|#腾讯会议|会议 ID)[：: ]+([0-9][0-9 -]{5,14})/)
+  if(d.automatic&&target&&labeled&&validateMeetingCode(labeled[1]).ok){
+   d.platform=target
+   d.url=validateMeetingCode(labeled[1]).code
+  }
+ }
+ else{
+  const code=validateMeetingCode(url).ok?url:extractMeetingCode(url).code
+  const result=validateMeetingCode(code)
+  if(!result.ok)throw Error('没有识别到有效会议号或链接')
+  if(!d.platform)d.platform=platforms.find(x=>url.includes(x.name.replace('会议','')))?.id||''
+  if(!d.platform)throw Error('请选择会议平台')
+  if(!d.automatic)throw Error('使用会议号时请勾选自动加入，或改用官方链接')
+  d.url=result.code
+ }
+ return d
+}
+import {transcriptMatches,stepTranscriptMatch} from './transcriptFind.js'
+
+const $ = id => document.getElementById(id)
+const token = document.querySelector('meta[name=session]').content
+const dialog = $('dialog')
+let navigating=false
+let state, page='hub', mid='', filter='全部', match=-1, refreshVersion=0
+let noteDraft=null, recorder=null, timer=null, voiceFile=null, playbackUrl=null
+const kinds=['待办','决议','关键信息','风险与未决']
+const busy=m=>m && !['已整理','已中断'].includes(m.status)
+const current=()=>state.meetings.find(m=>m.id===mid)
+const escapeText=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))
+const button=(text,action,id='',css='')=>'<button class="'+css+'" data-action="'+action+'" data-id="'+escapeText(id)+'">'+escapeText(text)+'</button>'
+const empty=text=>'<div class="empty">'+text+'</div>'
+const heading=(title,sub,buttons='')=>'<header><div><h1>'+escapeText(title)+'</h1><small>'+escapeText(sub)+'</small></div><div class="row">'+buttons+'</div></header>'
+const clock=n=>Math.floor(n/960000)+':'+String(Math.floor(n/16000)%60).padStart(2,'0')
+function notify(message){
+ clearTimeout(timer)
+ const el=dialog.open?$('message'):$('toast')
+ el.textContent=message
+ el.hidden=false
+ timer=setTimeout(()=>el.hidden=true,4800)
+}
+async function api(path,body){
+ const options={headers:{'X-Session':token}}
+ if(body){
+  options.method='POST'
+  if(body instanceof FormData)options.body=body
+  else{
+   options.body=JSON.stringify(body)
+   options.headers['Content-Type']='application/json'
+  }
+ }
+ const response=await fetch('/api/'+path,options)
+ if(!response.ok)throw new Error((await response.json()).error||'请求失败')
+ return response
+}
+async function json(path,body){return (await api(path,body)).json()}
+function popup(title,content){
+ dialog.innerHTML='<div class="row between"><h2>'+title+'</h2>'+button('关闭','close','','link')+'</div>'+content+'<p id="message" class="warn" role="status"></p>'
+ if(!dialog.open)dialog.showModal()
+}
+function listItems(items){
+ return items.map(i=>'<article><div class="row between"><span class="tag">'+i.kind+'</span><small>'+i.state+'</small></div><p>'+escapeText(i.text)+'</p>'+
+ (i.kind==='待办'?'<p class="muted">'+escapeText(i.owner||'负责人待定')+' · '+escapeText(i.due||'期限待定')+'</p>':'')+
+ '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button('期限变更 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+button('编辑','edit',i.id)+
+ (i.state==='待核对'?button('确认','confirm',i.id,'primary'):i.kind==='待办'&&i.state!=='已忽略'?button(i.state==='已完成'?'重新打开':'完成','done',i.id):'')+'</div></div></article>').join('')
+}
+function board(){
+ const items=state.items.filter(i=>filter==='已忽略'?i.state==='已忽略':i.state!=='已忽略'&&(filter==='全部'||i.kind===filter||i.state===filter))
+ return heading('工作台',state.meetings.length+' 场会议 · '+state.items.filter(i=>i.state==='待核对').length+' 条待核对',button('导入会议','new','','primary'))+
+ '<div class="row tabs">'+['全部',...kinds,'已完成','已忽略'].map(t=>button(t,'filter',t,filter===t?'selected':'')).join('')+'</div>'+
+ '<div class="split"><section>'+(listItems(items)||empty('暂无条目。新建会议后，提取结果会自动出现在这里。'))+'</section><section><h2>最近会议</h2>'+libraryCards(state.meetings.slice(0,5))+'</section></div>'
+}
+function libraryCards(list){
+ return list.map(m=>'<article><div class="row between"><small>'+m.created+'</small><span class="tag">'+m.status+'</span></div><h2>'+escapeText(m.title)+'</h2><div class="row between"><small>'+state.items.filter(i=>i.m===m.id&&i.state!=='已忽略').length+' 条提取结果</small>'+button('打开会议 →','meeting',m.id,'link')+'</div></article>').join('')||empty('还没有会议')
+}
+function meeting(){
+ const m=current()
+ if(!m)return empty('未找到会议')
+ return '<div id="meeting-header"></div>'+
+ (m.error?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
+ (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
+ '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
+ '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div id="lines"></div></section>'+
+ '<div id="agentPanel">'+roomPanel()+'</div><div data-pane="private" class="panel"><h2>私人笔记</h2><textarea id="note" placeholder="仅保存到本机，不进入纪要">'+escapeText(noteDraft??m.note)+'</textarea><div class="row">'+button('保存笔记','note')+button('语音输入','dictate')+'</div></div>'+
+ '<section data-pane="actions"><h2>会议助手 · 自动提取</h2><p class="muted">已同步到工作台，核对后可导出。</p><div id="insights"></div></section>'
+}
+function updateMeeting(){
+ showPane(pane)
+ meetingView(state,current(),busy(current()))
+ $('insights').innerHTML=listItems(state.items.filter(i=>i.m===mid&&i.state!=='已忽略'))||empty('暂未发现明确的事项')
+ $('levels').innerHTML=Object.entries(state.levels).map(([key,val])=>'<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> </small>').join('')
+}
+function voicePage(){
+ return heading('声纹库','本机 CAM++ · 192 维 · Windows 账户加密',button('注册声纹','enroll','','primary')+button('比对声音','compare'))+
+ '<p class="muted">可录制、上传单人音频或从已结束的会议中提取。建议使用 8–20 秒清晰语音。名单显示声纹样本，删除后停止用于后续匹配。</p><div class="grid">'+
+ (state.voices.map(v=>'<article><h2>'+escapeText(v.name)+'</h2><div class="row between"><small>'+v.created+'</small>'+button('删除声纹','removeVoice',v.id,'danger')+'</div></article>').join('')||empty('尚未注册声纹'))+'</div>'
+}
+function calendarPage(){
+ return heading('会议日程','使用电脑本地时间 · 保持本地服务运行')+
+ '<div class="split"><section class="panel"><h2>定时打开邀请链接</h2><form id="schedule"><label>标题<input name="title"></label><label>打开时间<input name="due" type="datetime-local" step="1"></label>'+inviteFields(true)+''+check('automatic','到点尝试自动加入（需登录）',false)+'</form>'+
+ '<p class="muted">保持助手运行。官方链接可直接打开。纯会议号请勾选自动加入，需安装对应客户端。默认仅在麦克风和摄像头均关闭时点击，登录、放行及录音需另行确认。</p>'+button('添加日程','schedule','','primary')+'</section><section id="events"></section></div>'
+}
+let calendarChecked=0,calendarRevision=0
+async function updateCalendar(data){
+ calendarChecked=Date.now()
+ const revision=++calendarRevision
+ const result=await json('calendar',data)
+ if(revision!==calendarRevision)return
+ if(!['calendar','hub'].includes(page))return
+ calendarView(result,data?.due||agendaTarget)
+ agendaTarget=undefined
+}
+let editingNote=null, dirty=false, roomDraft='', askDraft=''
+const option=(value,title,selected)=>'<option value="'+escapeText(value)+'" '+(String(value)===String(selected)?'selected':'')+'>'+escapeText(title)+'</option>'
+const check=(key,label,enabled)=>'<label class="check"><input type="checkbox" name="'+key+'" '+(enabled?'checked':'')+'> '+label+'</label>'
+let floating=null
+async function pinMinutes(){
+ if(floating&&!floating.closed){floating.focus();return}
+ floating=await window.documentPictureInPicture.requestWindow({width:440,height:390})
+ const doc=floating.document
+ const css=doc.createElement('link')
+ css.rel='stylesheet';css.href=new URL('/ui.css',location.href).href
+ doc.head.appendChild(css)
+ const theme=css.cloneNode();theme.href=new URL('/desk.css',location.href).href;doc.head.appendChild(theme)
+ doc.body.className='mini'+(document.body.classList.contains('day')?' day':'')
+ doc.documentElement.style.setProperty('--size',getComputedStyle(document.documentElement).getPropertyValue('--size'))
+ doc.body.addEventListener('click',async e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  floating.close()
+  window.focus()
+  try{await act(b.dataset.action,b.dataset.id,b)}catch(error){notify(error.message)}
+ })
+ paintPin()
+}
+function paintPin(){
+ if(!floating||floating.closed)return
+ const m=state.meetings.find(x=>['录制中','已暂停'].includes(x.status))||current()||state.meetings[0]
+ const report=state.reports.find(r=>r.mid===m?.id)
+ const facts=state.items.filter(i=>i.m===m?.id&&i.state!=='已忽略')
+ const recent=m?.id===mid?state.lines.slice(-2).map(l=>l.text).join(' '):''
+ const live=Object.values(state.partial||{}).filter(Boolean).join(' ')
+ const content=(m?.id===mid&&busy(m)&&(recent||live)?(recent+' '+live):'')||report?.body||facts.slice(0,5).map(i=>i.kind+' · '+i.text).join('\n')||recent
+ floating.document.body.innerHTML='<small>回声　/　会议纪要</small><h2>'+escapeText(m?.title||'还没有会议')+'</h2><small>'+escapeText(report?.phase||m?.status)+'</small><p class="text">'+escapeText(content||'开始会议后在这里查看最新内容。')+'</p>'+(m?button('打开会议','meeting',m.id,'primary'):button('线下会议','offline','','primary'))
+}
+
+let pane='transcript'
+function showPane(name){
+ pane=name
+ document.querySelectorAll('[data-pane]').forEach(x=>x.hidden=x.dataset.pane!==pane)
+ document.querySelectorAll('[data-action=pane]').forEach(x=>x.classList.toggle('selected',x.dataset.id===pane))
+}
+function notePage(){
+ const note=editingNote
+ return heading('笔记','私人笔记 · 本机存储',button('新建笔记','newNote','','primary'))+
+ '<div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
+ (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small>':empty('选择或新建一条笔记'))+'</section></div>'
+}
+let noteRange12=null
+function noteList(q){
+ const list=state.notes.filter(n=>(n.title+n.body).includes(q))
+ const attached=state.meetings.filter(m=>m.note&&(m.title+m.note).includes(q))
+ return list.map(n=>button(n.title+' · '+n.updated.slice(5,16),'openNote',n.id,editingNote?.id===n.id?'selected':'')).join('')+
+ attached.map(m=>button('会议笔记 · '+m.title,'privateNote',m.id)).join('')
+}
+async function saveNote(){
+ if(!$('editor')||!dirty)return
+ const form=$('editor')
+ const note={...editingNote,...Object.fromEntries(new FormData(form))}
+ const saved=await json('notes',note)
+ editingNote=saved
+ dirty=false
+ state.notes=[saved,...state.notes.filter(x=>x.id!==saved.id)]
+ $('noteList').innerHTML=noteList('')
+ $('saved').textContent='已保存 · '+saved.updated
+}
+function settingsPage(){
+ const c=state.settings
+ const input=(label,key,type='text')=>'<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+escapeText(c[key])+'"></label>'
+ return heading('设置','模型、音频设备与自动化',button('测试连接','testConfig')+button('保存设置','saveConfig','','primary'))+
+ '<div class="configTabs">'+['模型','音频与声纹','自动化与快捷键'].map((v,i)=>button(v,'configTab',i)).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="grid" data-tab="0"><article id="packs12"></article><div class="providers12"><div id="model-center"></div><article><h2>语言模型</h2><label>服务<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['compatible','自定义 · OpenAI 兼容'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom">'+input('接口地址','endpoint')+input('模型名称','model')+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div>'+check('allowRemote','允许向此远程接口发送所需会议内容与问题',false)+'</div><p class="muted" id="modelHint"></p><div id="llm-store"></div><details><summary>查看本机服务与语音组件</summary><div id="inventory">检查中…</div></details></article>'+
+ '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','散会后自动整理纪要',c.agent)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
+ '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden><article><h2>语音与声纹</h2><details '+(c.cloudAudio?'open':'')+'><summary>会议语音转写 · '+(c.cloudAudio?'云端':'本地')+'</summary>'+check('cloudAudio','改用兼容 Audio Transcriptions 的云服务',c.cloudAudio)+input('完整接口地址（HTTPS，含 /audio/transcriptions）','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。顶部测试连接只测试语言模型。</small></details><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
+}
+let configTab='0'
+function switchConfig(id){
+ configTab=String(id)
+ document.querySelectorAll('#config [data-tab]').forEach(x=>x.hidden=x.dataset.tab!==configTab)
+ document.querySelectorAll('.configTabs button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.id===configTab)))
+ document.querySelector('[data-action=testConfig]').hidden=configTab!=='0'
+}
+function providerChanged(){
+ const v=$('provider').value
+ $('custom').hidden=['rules','bundled'].includes(v)
+ const f=$('config').elements
+ const preset={ali:'https://dashscope.aliyuncs.com/compatible-mode/v1',volcano:'https://ark.cn-beijing.volces.com/api/v3'}
+ $('secret').hidden=v==='ollama'
+ f.endpoint.readOnly=Boolean(preset[v])
+ f.endpoint.value=v===state.settings.provider?state.settings.endpoint:preset[v]||(v==='ollama'?'http://127.0.0.1:11434':'')
+ f.model.value=v===state.settings.provider?state.settings.model:v==='ali'?'qwen-plus':''
+ f.key.value=''
+ f.key.placeholder=v===state.settings.provider&&state.settings.hasKey?'已加密保存，留空保留':'填写当前服务密钥'
+ f.allowRemote.checked=false
+ $('modelHint').textContent=({ali:'北京地域 · 百炼 API Key',volcano:'北京地域 · 填写模型 ID 或推理接入点 ID',rules:'保留转写、规则提取与原文检索。',bundled:'本机运行 · 首次推理需加载模型。',ollama:'例如 http://127.0.0.1:11434',compatible:'填写基础地址，例如 https://example.com/v1。密钥由 Windows 加密。'})[v]
+}
+function devicesView(devices){
+ const c=state.settings
+ return [['mic','麦克风'],['system','系统回放']].map(([key,title])=>{
+  const choices=devices.filter(d=>d.loop===(key==='system'))
+  return '<label>'+title+'<select name="'+key+'">'+option('',choices.length?'关闭':'未找到设备',c[key])+choices.map(d=>option(d.id,d.name,c[key])).join('')+'</select></label>'
+ }).join('')
+}
+async function saveConfig(test){
+ const form=$('config')
+ const data=Object.fromEntries(new FormData(form))
+ for(const x of form.querySelectorAll('input[type=checkbox]'))data[x.name]=x.checked
+ $('connection').textContent=test?'正在测试连接…':'正在保存…'
+ try{
+  const result=await json('settings/'+(test?'test':'save'),data)
+  if(!test){await refresh();setTimeout(async()=>{if(page==='settings'){const info=await json('state');if($('keyStatus'))$('keyStatus').textContent=info.hotkeyStatus}},1500)}
+  if($('connection'))$('connection').textContent=result.message
+ }catch(e){if($('connection'))$('connection').textContent=e.message}
+}
+function roomPanel(){
+ const m=current()
+ const report=state.reports.find(r=>r.mid===mid)
+ const linked=state.notes.filter(n=>n.meeting===mid)
+ const tasks=state.items.filter(i=>i.m===mid&&i.kind==='待办'&&i.state==='待核对')
+ const liveFacts=state.items.filter(i=>i.m===mid&&!['已完成','已忽略'].includes(i.state))
+ const brief=['决议','风险与未决','待办','关键信息'].map(kind=>{
+  const entries=liveFacts.filter(x=>x.kind===kind)
+  if(!entries.length)return ''
+  return '<h3>'+kind+' · '+entries.length+'</h3>'+entries.slice(0,4).map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+' '+button('原文 ↗','locate',i.line,'link')+'</p>').join('')
+ }).join('')
+ const missing=tasks.filter(t=>!t.due||!t.owner)
+ const prompts=missing.map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
+ return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
+ (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
+ (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
+ (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
+ (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
+ '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('朗读','speak'):'')+'</div></div>'+
+ '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
+ '<div class="row" data-pane="private">'+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
+}
+function threadView(){
+ return state.messages.map(t=>'<article><strong>'+escapeText(t.question)+'</strong><p>'+escapeText(t.answer)+'</p><div class="row">'+t.refs.split(',').filter(Boolean).map(i=>button('['+i+']','locate',i,'link')).join('')+'</div></article>').join('')
+}
+async function askNow(q){
+ const room=mid
+ if(!q.trim())return notify('请输入问题')
+ const holder=$('thread')
+ holder.innerHTML='<p class="thinking">正在核对原文…</p>'+threadView()
+ try{
+  await json('search',{id:room,query:q,ask:true})
+  if(mid!==room)return
+  if($('askText')?.value===q){askDraft='';$('askText').value=''}
+  const result=await json('state?id='+room)
+  if(mid===room&&$('thread')){state.messages=result.messages;$('thread').innerHTML=threadView()}
+ }catch(e){holder.innerHTML=threadView();throw e}
+}
+function onPage(){
+ if(page==='settings'){
+  switchConfig(configTab)
+  modelView(state.settings,json)
+  providerChanged()
+  json('models').then(d=>{
+   if(!$('inventory'))return
+   $('inventory').innerHTML=Object.entries(d.files).map(([name,size])=>'<p>'+escapeText(name)+' · '+(size?size+' MB':'缺少文件')+'</p>').join('')+d.models.map(m=>button(m.name+' · '+m.size+' MB','pickModel',JSON.stringify(m),'link')).join('')+'<small>仅列出磁盘语音文件与正在运行的本机 Ollama 服务。点击语言模型后保存设置。</small>'
+  }).catch(e=>notify(e.message))
+  json('devices').then(d=>{if($('audioConfig'))$('audioConfig').innerHTML=devicesView(d)}).catch(e=>notify(e.message))
+ }
+ if(page==='hub'||page==='calendar')updateCalendar().catch(e=>notify(e.message))
+}
+async function roomAction(action,id){
+ const q=$('roomLink')?.value.trim()
+ if(action==='join'&&!q)return notify('请粘贴会议链接，或选择线下会议')
+ const data=action==='joinEvent'?{event:id}:action==='rejoin'?{mid}:action==='offline'?{url:''}:invitationData($('joinForm'))
+ const result=await json('join',data)
+ await go('meeting',result.id)
+ if(result.automatic)return notify('已开始核对客户端和会议号')
+ if(result.hasLink)notify(result.opened?'已请求打开会议链接，请在客户端确认加入':'无法打开邀请，请检查默认浏览器')
+}
+async function extra(action,id){
+ if(['hub','notes','settings'].includes(action)){
+  if(action==='notes'&&!editingNote)editingNote=state.notes[0]||{title:'',body:''}
+  return go(action)
+ }
+ if(['join','offline','rejoin','joinEvent'].includes(action))return roomAction(action,id)
+ if(action==='recordRoom'){
+  const devices=await json('devices')
+  popup('会议录音','<form id="capture">'+devicesView(devices)+check('consent','已获得参会人录音许可',false)+'</form><p class="muted">系统回放会收录所选设备的全部声音。</p>'+button('开始录音','beginRoom','','primary'))
+ }
+ if(action==='beginRoom'){
+  await json('room/'+mid+'/record',Object.fromEntries(new FormData($('capture'))))
+  dialog.close();await refresh()
+ }
+ if(action==='append'){
+  await json('room/'+mid+'/line',{text:$('manual').value})
+  roomDraft='';await refresh()
+ }
+ if(action==='configTab')return switchConfig(id)
+ if(action==='testConfig'||action==='saveConfig')return saveConfig(action==='testConfig')
+ if(action==='saveNote')return saveNote()
+ if(action==='newNote'||action==='openNote'||action==='reportNote'){
+  await saveNote()
+  editingNote=action==='openNote'?state.notes.find(n=>n.id===Number(id)):action==='reportNote'?{title:current().title+' · 纪要',body:state.reports.find(r=>r.mid===mid).body,meeting:mid}:{title:'',body:'',meeting:id}
+  dirty=false
+  await go('notes')
+  if(action==='reportNote'){dirty=true;await saveNote()}
+  $('noteTitle')?.focus()
+ }
+ if(action==='removeNote'&&confirm('删除这条笔记？')){
+  await json('notes',{...editingNote,delete:true})
+  editingNote={title:'',body:''};dirty=false;await refresh()
+ }
+ if(action==='share12'){
+  await saveNote()
+  if(!editingNote?.id)throw Error('请先写入笔记内容')
+  await json('knowledge',{id:editingNote.id,share:!state.shared.includes(editingNote.id)})
+  await refresh();return
+ }
+ if(action==='noteBot12'){
+  const el=$('note'),start=el.selectionStart,end=el.selectionEnd
+  noteRange12={el,original:el.value,start,end,source:el.value.slice(start,end)||el.value}
+  if(!noteRange12.source.trim())throw Error('请先写入笔记或选中内容')
+  popup('笔记助手','<p>'+((start===end)?'范围 · 当前笔记':'范围 · 选中的 '+(end-start)+' 个字符')+'</p><small>最多读取 6000 字。修改需预览确认。</small><textarea id="noteAsk12" placeholder="提问或描述改写要求"></textarea>'+(!['rules','bundled'].includes(state.settings.provider)?check('confirmNote','允许将所选内容发送给当前模型服务',false):'')+button('生成预览','noteRun12','','primary')+'<div id="answer12" class="text"></div>')
+  $('noteAsk12').focus();return
+ }
+ if(action==='noteRun12'){
+  const field=$('answer12'),r=noteRange12
+  field.textContent='正在核对笔记…'
+  const result=await json('note-ai',{source:r.source,question:$('noteAsk12').value,allow:!!dialog.querySelector('[name=confirmNote]:checked')})
+  if(!field.isConnected)return
+  r.text=result.text
+  field.innerHTML='<p>'+escapeText(r.text)+'</p>'+(result.replace&&r.start!==r.end&&r.source.length<=6000?button('替换选区','replace12','','soft'):'')+button('插入到末尾','append12')
+  return
+ }
+ if(action==='replace12'||action==='append12'){
+  const r=noteRange12
+  if(!r?.el.isConnected||r.original!==r.el.value)throw Error('笔记已更新，请重新选择')
+  if(action==='replace12')r.el.setRangeText(r.text,r.start,r.end,'select')
+  else r.el.value+='\n\n'+r.text
+  r.el.dispatchEvent(new Event('input',{bubbles:true}));dirty=true;dialog.close();r.el.focus();return
+ }
+ if(action==='polish'){
+  const field=$('note'),original=field.value
+  const result=await json('transform',{text:original,mode:'polish'})
+  if(field.isConnected&&field.value===original&&confirm('替换为以下内容？\n'+result.text)){field.value=result.text;dirty=true}
+ }
+ if(action==='agentControl'||action==='runAgent'){
+  await json('agent/'+mid+'/'+(action==='runAgent'?'run':state.paused?'resume':'pause'),{})
+  await refresh()
+ }
+ if(action==='speak'){
+  if(speechSynthesis.speaking)return speechSynthesis.cancel()
+  speechSynthesis.speak(new SpeechSynthesisUtterance(state.reports.find(r=>r.mid===mid).body))
+ }
+ if(action==='locate')jump(id)
+ if(action==='voiceAsk')return voiceDialog('voiceAsk')
+ if(action==='askNow'||action==='quickQuestion')return askNow(action==='quickQuestion'?'待办有哪些？':$('askText').value)
+}
+ 
+function render(){
+ toolbar(page,current(),state);
+ document.body.dataset.page=page
+ clearAgenda()
+ $('legacy').innerHTML=page==='board'?board():['library','hub'].includes(page)?'':page==='settings'?settingsPage():page==='notes'?notePage():
+ page==='calendar'?calendarPage():page==='voice'?voicePage():page==='search'?heading('跨会检索','根据关键词查找本机会议原文')+searchBox():meeting()
+ pageView(page,state)
+ if(page==='meeting'&&current())updateMeeting()
+ onPage()
+ afterPage(page,current(),state,markdown)
+}
+async function refresh(full=true){
+ const version=++refreshVersion
+ const old=state
+ const updated=await json('state?id='+mid)
+ if(version!==refreshVersion)return
+ state=updated
+ paintPin()
+ recordingView(state)
+ if(full||!old){render();return}
+ if(page==='meeting'){
+  if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||JSON.stringify(old.reports)!==JSON.stringify(state.reports)){render();return}
+  if($('joinStatus'))$('joinStatus').textContent=state.joinStatus||''
+  if($('partial'))partialView(state.partial)
+  if(JSON.stringify(old.messages)!==JSON.stringify(state.messages)&&$('thread'))$('thread').innerHTML=threadView()
+  if((old.lines.length!==state.lines.length||JSON.stringify(old.followups)!==JSON.stringify(state.followups)||JSON.stringify(old.items)!==JSON.stringify(state.items))&&$('agentPanel')){
+   const temp=document.createElement('div')
+   temp.innerHTML=roomPanel()
+   $('agentPanel').firstElementChild.replaceWith(temp.firstElementChild)
+   afterPage(page,current(),state,markdown)
+   showPane(pane)
+  }
+  if(old.lines.length!==state.lines.length||JSON.stringify(old.items)!==JSON.stringify(state.items))updateMeeting()
+  else document.querySelectorAll('#levels progress').forEach((el,i)=>el.value=Object.values(state.levels)[i]||0)
+  if(!$('levels')?.children.length&&Object.keys(state.levels).length)updateMeeting()
+ }else if(['board','library','hub'].includes(page)&&(JSON.stringify(old.meetings)!==JSON.stringify(state.meetings)||JSON.stringify(old.reports)!==JSON.stringify(state.reports)||JSON.stringify(old.items)!==JSON.stringify(state.items))){
+  render()
+ }
+}
+async function go(next,id=''){
+ if(next==='settings')configTab='0'
+ if(page==='notes'&&dirty)await saveNote()
+ if(next==='notes'&&editingNote?.id)editingNote=state.notes.find(x=>x.id===editingNote.id)||editingNote
+ if(id!==mid){pane=state.meetings.find(x=>x.id===id)?.status==='已整理'?'report':'transcript';roomDraft='';askDraft=''}
+ if(noteDraft!==null&&current()&&noteDraft!==current().note)await json('meeting/'+mid+'/note',{text:noteDraft})
+ noteDraft=null
+ navigating=true
+ mid=id
+ page=next
+ match=-1
+ dialog.close()
+ try{await refresh()}finally{navigating=false}
+ window.scrollTo(0,0)
+}
+async function createDialog(){
+ const devices=await json('devices')
+ const options=loop=>'<option value="">关闭</option>'+devices.filter(d=>d.loop===loop).map(d=>option(d.id,d.name,state.settings[loop?'system':'mic'])).join('')
+ popup('导入会议','<form id="create"><label>会议名称<input name="title" placeholder="默认以时间命名"></label><label>记录方式<select name="mode" id="mode"><option value="live">实时录音</option><option value="file">导入音频</option><option value="text">粘贴文字</option></select></label>'+
+ '<div id="live"><label>麦克风<select name="mic">'+options(false)+'</select></label><label>系统声音<select name="system">'+options(true)+'</select></label><small>'+
+ (devices.some(d=>!d.loop)?'可分别选择两路输入。':'当前没有可用麦克风，可选系统回放或导入文件。')+' 系统声包含该设备的全部回放。录制时请保持服务运行。</small><label><input type="checkbox" id="consent"> 已获录音许可</label></div>'+
+ '<div id="file" hidden><input name="file" type="file" accept=".wav,.mp3,.ogg,.flac"><small>支持 WAV、MP3、FLAC、OGG，最长 4 小时。</small></div>'+
+ '<div id="text" hidden><textarea name="text" rows="7" placeholder="每行一位发言人，可写成 周宁：我明天负责提交报告。"></textarea></div></form>'+button('开始处理','create','','primary'))
+ $('mode').value='file';$('mode').dispatchEvent(new Event('change',{bubbles:true}))
+}
+async function create(){
+ const form=new FormData($('create'))
+ if(form.get('mode')==='live'&&!$('consent').checked)throw new Error('请确认已取得录音许可')
+ if(form.get('mode')==='live')form.set('consent','yes')
+ if(form.get('mode')!=='file')form.delete('file')
+ else if(!form.get('file').size)throw new Error('请先选择音频文件')
+ const result=await json('meeting',form)
+ await go('meeting',result.id)
+}
+function searchBox(){
+ return '<div class="row"><label class="grow"><input id="query" placeholder="例如 谁负责提交报告？"></label>'+button('查找原文','lookup','','primary')+'</div><div id="hits"></div>'
+}
+function edit(item){
+ popup('核对'+item.kind,'<form id="item"><textarea name="text">'+escapeText(item.text)+'</textarea><label>负责人<input name="owner" value="'+escapeText(item.owner)+'"></label><label>期限<input name="due" value="'+escapeText(item.due)+'"></label></form><div class="row">'+button('确认保存','save',item.id,'primary')+button('忽略','ignore',item.id)+'</div>')
+}
+function exportMeeting(){
+ const m=current()
+ const lines=['# '+m.title,m.created,state.reports.find(r=>r.mid===mid&&r.phase==='已整理')?.body||'']
+ for(const kind of kinds){
+  lines.push('','## '+kind)
+  for(const i of state.items.filter(i=>i.m===mid&&i.kind===kind&&['已确认','已完成'].includes(i.state))){
+   lines.push('- '+[i.text,i.owner,i.due,i.state,i.track==='text'?'原文 #'+i.line:clock(i.start)].filter(Boolean).join(' · '))
+  }
+ }
+ lines.push('','## 逐字稿',...state.lines.map(l=>(l.track==='text'?'#'+l.id:clock(l.start))+' '+(l.speaker||l.track)+' · '+l.text))
+ const link=document.createElement('a')
+ link.download=m.title+'.md'
+ link.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/markdown'}))
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}
+function voiceDialog(mode,line=''){
+ voiceFile=null
+ popup(['dictate','voiceAsk'].includes(mode)?'语音输入':mode==='compare'?'声纹比对':'注册声纹',
+ '<form id="voiceForm"><input type="hidden" name="mode" value="'+mode+'"><input type="hidden" name="line" value="'+line+'">'+
+ (mode==='enroll'?'<label>姓名<input name="name" autocomplete="off"></label>':'')+
+ (line?'<p>从选中的单人发言提取声纹</p>':'<label>选择单人录音<input type="file" name="file" accept=".wav,.flac,.ogg,.mp3"></label>')+'</form>'+
+ (line?'':(['enroll','compare'].includes(mode)?'<p>请自然朗读　大家好，我们先核对本周交付进度。第二批二十四台设备，周三下午三点送达。如果计划有变化，请提前告诉我。</p>':'')+'<div class="row">'+button('开始录制','record')+'<small id="recordState">最长 90 秒</small></div><audio controls id="preview" hidden></audio>')+
+ (['dictate','voiceAsk'].includes(mode)?'':'<label><input id="permission" type="checkbox"> 已获本人授权用于声纹处理</label>')+
+ button(['dictate','voiceAsk'].includes(mode)?'转成文字':mode==='compare'?'提取并比对':'提取并保存','submitVoice','','primary'))
+}
+function stopRecord(save){
+ if(!recorder)return
+ const {stream,ctx,processor,parts,timeout}=recorder
+ clearTimeout(timeout)
+ processor.disconnect()
+ stream.getTracks().forEach(t=>t.stop())
+ ctx.close()
+ recorder=null
+ if(!save)return
+ const length=parts.reduce((n,x)=>n+x.length,0)
+ const view=new DataView(new ArrayBuffer(44+2*length))
+ const stamp=(offset,text)=>[...text].forEach((x,i)=>view.setUint8(offset+i,x.charCodeAt(0)))
+ stamp(0,'RIFF')
+ view.setUint32(4,36+2*length,true)
+ stamp(8,'WAVEfmt ')
+ view.setUint32(16,16,true)
+ view.setUint16(20,1,true)
+ view.setUint16(22,1,true)
+ view.setUint32(24,ctx.sampleRate,true)
+ view.setUint32(28,2*ctx.sampleRate,true)
+ view.setUint16(32,2,true)
+ view.setUint16(34,16,true)
+ stamp(36,'data')
+ view.setUint32(40,length*2,true)
+ let pos=44
+ for(const part of parts)for(const x of part){view.setInt16(pos,Math.max(-1,Math.min(1,x))*32767,true);pos+=2}
+ voiceFile=new File([view.buffer],'voice.wav',{type:'audio/wav'})
+ const preview=$('preview')
+ URL.revokeObjectURL(preview.src)
+ preview.src=URL.createObjectURL(voiceFile)
+ preview.hidden=false
+ $('recordState').textContent='已录制 '+(length/ctx.sampleRate).toFixed(1)+' 秒'
+ dialog.querySelector('[data-action=record]').textContent='重新录制'
+}
+async function record(b){
+ if(recorder)return stopRecord(true)
+ if(state.meetings.some(m=>m.status==='录制中'))throw new Error('请先暂停会议录音并确认会议端静音')
+ const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+ if(!b.isConnected||!dialog.open){stream.getTracks().forEach(t=>t.stop());return}
+ const ctx=new AudioContext()
+ const processor=ctx.createScriptProcessor(4096,1,1)
+ const parts=[]
+ processor.onaudioprocess=e=>parts.push(e.inputBuffer.getChannelData(0).slice())
+ ctx.createMediaStreamSource(stream).connect(processor)
+ processor.connect(ctx.destination)
+ recorder={ctx,stream,processor,parts,timeout:setTimeout(()=>stopRecord(true),90000)}
+ b.textContent='停止录制'
+ $('recordState').textContent='录制中'
+}
+async function submitVoice(){
+ if(recorder)stopRecord(true)
+ const form=new FormData($('voiceForm'))
+ if($('permission')&&!$('permission').checked)throw new Error('需确认已取得授权')
+ if(voiceFile)form.set('file',voiceFile)
+ if(!form.get('line')&&!form.get('file')?.size)throw new Error('请先录制或选择文件')
+ const asking=form.get('mode')==='voiceAsk'
+ if(asking)form.set('mode','dictate')
+ const result=await json('voice',form)
+ if(asking){dialog.close();askDraft=result.text;$('askText').value=askDraft;$('askText').focus();return}
+ if(form.get('mode')==='compare'){
+  notify((result.name||'未匹配到已注册人员')+' · '+result.dim+' 维 · 相似度 '+(result.score??'无可比较样本'))
+  return
+ }
+ dialog.close()
+ if(form.get('mode')==='dictate'){
+  $('note').value=[$('note').value,result.text].filter(Boolean).join('\n')
+  if(page==='notes')dirty=true
+  else noteDraft=$('note').value
+  notify(result.text?'已填入笔记，请检查后保存':'未检测到文字')
+ }else{
+  await refresh()
+  notify('已注册 '+result.name+' · '+result.dim+' 维')
+ }
+}
+function jump(line){
+ showPane('transcript')
+ const el=$('line'+line)
+ if(!el)return
+ document.querySelectorAll('.line.focus').forEach(node=>node.classList.remove('focus'))
+ el.classList.add('focus')
+ el.scrollIntoView({block:'center'})
+}
+async function act(action,id,b){
+ if(await extras(action,id,b))return
+ if(action==='pin')return pinMinutes()
+ if(action==='pickModel'){
+  const m=JSON.parse(id)
+  $('provider').value=m.endpoint==='http://127.0.0.1:18764'&&m.name==='qwen2.5:1.5b'?'bundled':'ollama';providerChanged()
+  $('config').elements.endpoint.value=m.endpoint
+  $('config').elements.model.value=m.name
+  return
+ }
+ if(action==='privateNote'){await go('meeting',id);return showPane('private')}
+ if(action==='pane')return showPane(id)
+ if(action==='detected'){const r=await json('join',{title:id,url:''});return go('meeting',r.id)}
+ if(action==='joinDialog')return popup('加入会议','<form id="joinForm">'+inviteFields()+'<label>会议主题<input name="title" id="roomTitle" placeholder="可选"></label>'+check('automatic','尝试自动加入桌面客户端',false)+'</form>'+button('加入会议','join','','primary'))
+ const item=state.items.find(i=>String(i.id)===id)
+ const line=state.lines.find(l=>String(l.id)===id)
+ if(action==='dockStop'||action==='dockToggle'){
+  const operation=action==='dockStop'?'stop':state.meetings.find(x=>x.id===id).status==='已暂停'?'resume':'pause'
+  await json('meeting/'+id+'/'+operation,{})
+  return go('meeting',id)
+ }
+ if(action==='schedule'){
+  await updateCalendar(invitationData($('schedule')))
+  $('schedule')?.reset()
+  return
+ }
+ if(action==='cancel')return updateCalendar({cancel:id})
+ if(action==='calendar'&&id)agendaTarget=id
+ if(['board','library','search','voice','calendar'].includes(action))return go(action)
+ if(action==='meeting')return go(action,id)
+ if(action==='close')return dialog.close()
+ if(action==='new')return createDialog()
+ if(action==='create')return create()
+ if(action==='filter'){filter=id;render();return}
+ if(action==='rematch'){
+  if(!confirm('按当前声纹库重新匹配本场全部发言？已核对的待办保持原负责人。'))return
+  b.textContent='匹配中…'
+  const result=await json('rematch/'+mid,{run:true})
+  await refresh()
+  return notify('已匹配 '+result.count+' / '+result.total+' 段')
+ }
+ if(action==='export')return exportMeeting()
+ if(action==='checkContext'){
+  showPane('questions')
+  return askNow('请核对这项任务的负责人和期限，明确列出仍需追问的信息，引用原文。任务：'+item.text)
+ }
+ if(action==='edit')return edit(item)
+ if(action==='ask')return popup(state.model?'本场提问 · '+escapeText(state.model):'本场提问 · 原文检索',searchBox())
+ if(action==='recent')return popup('最近三句',state.lines.slice(-3).map(l=>'<p>'+escapeText(l.text)+'</p>').join('')||'暂无转录')
+ if(action==='lookup'){
+  const q=$('query').value.trim()
+  const {hits,answer,library=[]}=await json('search',{id:mid,query:q,ask:Boolean(state.model)})
+  if($('hits'))$('hits').innerHTML=library.map(d=>'<p>'+button('知识 · '+d.title,'openNote',d.id,'soft')+' '+escapeText(d.excerpt)+'</p>').join('')+(answer?'<article class="text">'+escapeText(answer)+'</article>':'')+hits.map(l=>'<article><small>['+l.id+'] '+escapeText(l.title)+'</small><p>'+escapeText(l.text)+'</p>'+button('定位原文','hit',l.m+':'+l.id,'link')+'</article>').join('')||empty('未找到相关原文')
+  return
+ }
+ if(action==='find'){
+  const hits=transcriptMatches(state.lines.map(l=>({...l,startMs:l.id})),$('find').value)
+  if(!hits.length)return notify('没有匹配')
+  match=stepTranscriptMatch(match,1,hits.length)
+  jump(hits[match].key.split(':')[1])
+  return
+ }
+ if(action==='source'||action==='hit'){
+  const [meeting,key]=item?[item.m,item.line]:id.split(':')
+  await go('meeting',meeting)
+  jump(key)
+  return
+ }
+ if(['save','confirm','done','ignore'].includes(action)){
+  const values=action==='save'?Object.fromEntries(new FormData($('item'))):item
+  const next=action==='ignore'?'已忽略':action==='done'&&item.state!=='已完成'?'已完成':'已确认'
+  await json('item/'+id,{...values,state:next})
+  dialog.close()
+  await refresh()
+  return
+ }
+ if(['pause','stop','resume','delete','note','resumeFile'].includes(action)){
+  if(action==='delete'&&!confirm('删除这场会议的原文、录音和工作台条目？'))return
+  await json('meeting/'+mid+'/'+action,{text:$('note')?.value})
+  if(action==='stop')pane='report'
+  if(action==='delete'){noteDraft=null;return go('library')}
+  if(action==='note'){noteDraft=null;notify('笔记已保存')}
+  await refresh()
+  return
+ }
+ if(action==='play'){
+  if(busy(current()))return notify('音轨封存后可回放')
+  const audio=$('audio')
+  if(playbackUrl)URL.revokeObjectURL(playbackUrl)
+  playbackUrl=URL.createObjectURL(await (await api('audio/'+mid+'/'+line.track)).blob())
+  audio.src=playbackUrl
+  audio.currentTime=line.start/16000
+  $('player').hidden=false
+  return audio.play()
+ }
+ if(action==='hidePlayer'){$('audio').pause();$('player').hidden=true;return}
+ if(action==='extract')return voiceDialog('enroll',id)
+ if(['enroll','compare','dictate'].includes(action))return voiceDialog(action)
+ if(action==='record')return record(b)
+ if(action==='submitVoice')return submitVoice()
+ if(action==='removeVoice'&&confirm('删除这条声纹样本？')){
+  const form=new FormData()
+  form.set('mode','delete')
+  form.set('id',id)
+  await json('voice',form)
+  await refresh()
+  return
+ }
+ return extra(action,id)
+}
+dialog.addEventListener('close',()=>{
+ stopRecord(false)
+ if($('preview'))URL.revokeObjectURL($('preview').src)
+ voiceFile=null
+})
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-action]')
+ if(!b)return
+ b.disabled=true
+ try{await act(b.dataset.action,b.dataset.id,b)}
+ catch(error){notify(error.message)}
+ finally{b.disabled=false;if(b.dataset.action==='rematch')b.textContent='重识别声纹'}
+})
+document.addEventListener('change',e=>{
+ if(e.target.id==='provider')providerChanged()
+ if(e.target.closest('#editor'))dirty=true
+ if(e.target.id==='mode')for(const key of ['live','file','text'])$(key).hidden=e.target.value!==key
+ if(e.target.type==='file'){
+  voiceFile=null
+  if($('preview')){$('preview').pause();$('preview').hidden=true}
+ }
+})
+document.addEventListener('input',e=>{
+ if(e.target.closest('#editor'))dirty=true
+ if(e.target.id==='note'&&page==='meeting')noteDraft=e.target.value
+ if(e.target.id==='manual')roomDraft=e.target.value
+ if(e.target.id==='askText')askDraft=e.target.value
+ if(e.target.id==='noteFilter')$('noteList').innerHTML=noteList(e.target.value)
+ if(e.target.id==='find')match=-1
+})
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!dialog.open){e.preventDefault();go('search');return}
+ if(e.isComposing||e.key!=='Enter')return
+ if(e.target.id==='roomLink'&&$('joinForm')){e.preventDefault();document.querySelector('[data-action=join]').click();return}
+ if(e.target.id==='askText'&&!e.shiftKey){e.preventDefault();document.querySelector('[data-action=askNow]').click();return}
+ if(e.target.id==='query'||e.target.id==='find'){
+  e.preventDefault()
+  const action=e.target.id==='query'?'lookup':'find'
+  document.querySelector('[data-action='+action+']').click()
+ }
+})
+async function poll(){
+ try{if(navigating)return;if(!state||page==='meeting'||floating&&!floating.closed||Date.now()-calendarChecked>5000&&['hub','calendar'].includes(page)||state.meetings.some(m=>busy(m))||state.reports.some(r=>r.phase==='整理中'))await refresh(!state);if(['hub','calendar'].includes(page)&&Date.now()-calendarChecked>5000)await updateCalendar()}
+ catch(error){notify(error.message)}
+ finally{setTimeout(poll,state?.recording?650:1800)}
+}
+document.addEventListener('submit',e=>e.preventDefault())
+window.addEventListener('beforeunload',e=>{if(dirty||(noteDraft!==null&&noteDraft!==current()?.note)){e.preventDefault();e.returnValue=''}})
+extension({json,go,popup,notify,button,escapeText,refresh,devicesView,read:()=>({page,mid,state}),render,showPane})
+setInterval(pulse,320)
+poll()
+

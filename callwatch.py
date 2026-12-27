@@ -1,0 +1,210 @@
+"""Windows call signals. A process is NOT proof of a call."""
+import ctypes as ct
+from ctypes import wintypes as w
+import hashlib, os, time, json, re, subprocess, threading
+from dataclasses import dataclass
+import psutil
+import native_meeting as native
+from runtime_paths import ROOT
+
+MORE = {
+    'zoom':('Zoom','zoom.exe','cpthost.exe'),
+    'teams':('Microsoft Teams','ms-teams.exe','teams.exe'),
+    'webex':('Webex','webex.exe','atmgr.exe'),
+    'voov':('VooV','voovmeeting.exe'),
+}
+APPS={**native.APPS,**MORE}
+BY_EXE={name:k for k,(_, *names) in APPS.items() for name in names}
+CLASSES={'wemeet':{'VideoMainWindow','MeetingMainWindow','FloatSpeakingWnd','MeetingView'},
+ 'cloudvideo':{'VideoCellWnd','ParticipantWnd','VideoMainWindow'},
+ 'feishu':{'VideoConference','MeetingWindow'},'dingtalk':{'MeetingWindow','DingTalkMeetingWindow'},
+ 'zoom':{'ZPContentViewWndClass','ZPFloatVideoWndClass'}}
+TITLE=re.compile(r'正在开会|会议进行中|视频会议中|会议中\s*[-·|]|Zoom Meeting|Microsoft Teams meeting|Webex Meeting',re.I)
+END=re.compile(r'会议已结束|已离开会议|主持人已结束|meeting has ended|you left the meeting',re.I)
+RECONNECT=re.compile(r'重连中|重新连接|网络连接中断|reconnecting|trying to connect',re.I)
+def path_id(path):
+    return 'exe-'+hashlib.sha256(os.path.normcase(os.path.abspath(path)).encode()).hexdigest()[:32]
+
+def desktop(all_apps=False):
+    user=ct.windll.user32
+    processes={}
+    for p in psutil.process_iter(['name','exe']):
+        n=(p.info.get('name') or '').lower()
+        if not n or not p.info.get('exe') or p.pid==os.getpid(): continue
+        if not all_apps and n not in BY_EXE: continue
+        path=p.info['exe']
+        key=path_id(path) if all_apps else BY_EXE[n]
+        processes[p.pid]=(key,n,path)
+    groups={}
+    for key,n,path in processes.values():
+        groups.setdefault(key,dict(key=key,name=n if all_apps else APPS[key][0],exe=n,path=path,windows=[]))
+    @ct.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+    def visit(h,_):
+        hwnd=w.HWND(h)
+        if not user.IsWindowVisible(hwnd):return True
+        pid=w.DWORD()
+        user.GetWindowThreadProcessId(hwnd,ct.byref(pid))
+        if pid.value not in processes:return True
+        key=processes[pid.value][0]
+        cl=ct.create_unicode_buffer(144)
+        title=ct.create_unicode_buffer(400)
+        user.GetClassNameW(hwnd,cl,len(cl))
+        user.GetWindowTextW(hwnd,title,len(title))
+        if title.value or cl.value in CLASSES.get(key,()):
+            groups[key]['windows'].append((int(h),cl.value,title.value))
+        return True
+    user.EnumWindows(visit,0)
+    return groups
+
+def ui_probe(handles,code='',expected=''):
+    if not handles:return ''
+    try:
+        targets=[]
+        for hwnd in handles[:10]:
+            pid=w.DWORD()
+            ct.windll.user32.GetWindowThreadProcessId(w.HWND(hwnd),ct.byref(pid))
+            if not pid.value:continue
+            if expected:
+                try:
+                    if psutil.Process(pid.value).name().lower() not in APPS[expected][1:]:continue
+                except psutil.Error:continue
+            targets.append(f"{hwnd}:{pid.value}")
+        if not targets:return ''
+        r=subprocess.run([str(ROOT/'CallProbe.exe'),','.join(targets),code or '-'],
+            timeout=3.5,creationflags=subprocess.CREATE_NO_WINDOW,capture_output=True)
+        return r.stdout.decode('ascii','ignore').strip()
+    except (OSError,subprocess.TimeoutExpired):return ''
+
+def classify(key,windows,hint=''):
+    if hint=='reconnect' or any(RECONNECT.search(t) for _,_,t in windows):return 'reconnect'
+    if hint=='waiting':return 'waiting'
+    if hint=='ended' or any(END.search(t) for _,_,t in windows):return 'ended'
+    if hint=='live' or any(cl in CLASSES.get(key,()) for _,cl,_ in windows):return 'live'
+    if any(TITLE.search(t) for _,_,t in windows):return 'possible'
+    return 'running' if windows else 'absent'
+
+@dataclass
+class Life:
+    phase:str='idle'
+    since:float=0
+    count:int=0
+    last:str=''
+    grace:int=90
+    def step(self,signal,now):
+        self.count=self.count+1 if signal==self.last else 1
+        self.last=signal
+        if self.phase=='blocked':
+            if signal in ('absent','running','ended') and self.count>=3:self.phase='idle'
+            return ''
+        if self.phase=='idle' and signal=='live' and self.count>=2:
+            self.phase='active';return 'start'
+        if self.phase=='active' and signal!='live':
+            self.since=now;self.phase='gap';return 'suspend'
+        if self.phase=='gap':
+            if (signal=='ended' and self.count>=2) or now-self.since>=self.grace:
+                self.phase='blocked';return 'finish'
+            if signal=='live' and self.count>=2:
+                self.phase='active';return 'resume'
+        return ''
+
+SCHEMA="""
+create table if not exists triggers(key text primary key,name text, mode text, options text);
+create table if not exists observations(id integer primary key, mid text, kind text, detail text, at text default(datetime('now','localtime')));
+create table if not exists watch_settings(key text primary key, value text);
+"""
+def setup(c):
+    c.executescript(SCHEMA)
+    c.execute("create trigger if not exists clear_log after delete on meetings begin delete from observations where mid=old.id; end;")
+    c.execute("insert or ignore into watch_settings values ('grace','90')")
+
+class Supervisor:
+    def __init__(self,db,begin,control,current):
+        self.db,self.begin,self.control,self.current=db,begin,control,current
+        self.lives={};self.bindings={};self.states={};self.lock=threading.RLock()
+        self.stop=threading.Event()
+        self.notify=lambda m:None
+        self.problem=''
+    def log(self,mid,kind,detail):
+        with self.db() as c:
+            c.execute('insert into observations(mid,kind,detail) values(?,?,?)',(mid,kind,detail))
+            c.execute('delete from observations where id < (select max(id)-1500 from observations)')
+    def config(self):
+        with self.db() as c:
+            return {r['key']:dict(r) for r in c.execute("select * from triggers")},int(c.execute("select value from watch_settings where key='grace'").fetchone()[0])
+    def set_rule(self,d):
+        key=d.get('key',''); mode=d.get('mode','ask')
+        if mode not in ('ask','auto','off','remove'):raise ValueError('请选择触发方式')
+        with self.lock:
+            rules,_=self.config()
+            if key in APPS:name=APPS[key][0]
+            elif key in rules:name=rules[key]['name']
+            else:
+                found=desktop(True).get(key)
+                if not found:raise ValueError('应用已退出，请刷新列表')
+                name=found['name']
+            if mode=='auto':
+                if d.get('consent') is not True:raise ValueError('请先确认已获录音许可')
+                if not d.get('tracks'):raise ValueError('请至少选择一路音频')
+            with self.db() as c:
+                if mode=='remove':c.execute("delete from triggers where key=?",(key,))
+                else:c.execute("insert or replace into triggers values(?,?,?,?)",(key,name,mode,json.dumps(d.get('tracks',{}))))
+            if key in self.bindings:
+                self.control(self.bindings.pop(key),'finish')
+                self.lives[key]=Life('blocked')
+            else:self.lives.pop(key,None)
+    def apply(self,key,name,mode,signal,now,grace,options):
+        with self.lock:
+            life=self.lives.setdefault(key,Life())
+            life.grace=grace
+            mid=self.bindings.get(key)
+            if mid and self.current()!=mid:
+                self.bindings.pop(key,None);mid=None;life.phase='blocked'
+            if mode=='off':life.phase='blocked';return
+            action=life.step(signal,now)
+            if not action:return
+            if action=='start':
+                if mode=='auto' and not self.current():
+                    try:
+                        mid=self.begin(key,name,options)
+                        self.bindings[key]=mid
+                        self.log(mid,'start',name+' · 触发已授权的自动记录')
+                        self.notify('已开始记录 · '+name)
+                    except Exception as exc:
+                        self.log(None,'error',name+' · '+str(exc)[:140])
+                        self.notify('未能自动记录，请检查设备')
+                else:
+                    self.log(None,'detected',name+' · 请确认是否记录')
+                    self.notify('发现活动 · '+name)
+            elif mid:
+                self.control(mid,action)
+                self.log(mid,action,{'suspend':'失去通话信号，暂停采集','resume':'通话恢复，继续同一份转写','finish':'已确认结束或重连超时，开始整理'}[action])
+                if action=='finish':self.bindings.pop(key,None)
+    def scan(self):
+        rules,grace=self.config()
+        procs=desktop()
+        custom=desktop(True) if any(x not in APPS for x in rules) else {}
+        states={}
+        for k in dict.fromkeys([*APPS,*rules]):
+            r=rules.get(k,{});mode=r.get('mode','ask')
+            name=r.get('name') or APPS[k][0]
+            p=(procs if k in APPS else custom).get(k)
+            windows=p['windows'] if p else []
+            if k not in APPS:sig='live' if p else 'absent'
+            elif not p:sig='absent'
+            else:
+                sig=classify(k,windows,ui_probe([h for h,_,_ in windows]) if mode!='off' else '')
+                if sig=='absent':sig='running'
+            with self.lock:
+                fresh,newgrace=self.config()
+                if fresh.get(k,{})!=r:continue
+                self.apply(k,name,mode,sig,time.monotonic(),newgrace,json.loads(r.get('options','{}')))
+                life=self.lives[k]
+                states[k]=dict(key=k,name=name,signal=sig,mode=mode,phase=life.phase,mid=self.bindings.get(k,''),custom=k not in APPS)
+        self.states=states
+    def loop(self):
+        while not self.stop.is_set():
+            try:self.scan();self.problem=''
+            except Exception as e:self.problem=str(e)[:130]
+            self.stop.wait(1.6)
+
+

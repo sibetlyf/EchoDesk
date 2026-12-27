@@ -1,0 +1,39 @@
+// Adapted from amurex-web/src/app/meetings/page.js (local data, same two-column layout).
+import {FileText, Calendar, Clock} from "lucide-react"
+export function MeetingGrid({filteredTranscripts}){
+ return (
+          <div className="meeting-grid">
+            {filteredTranscripts.map((transcript) => (
+              <button className="meeting-link" key={transcript.id} data-action="meeting" data-id={transcript.id}>
+                <div className="meeting-tile">
+                  <div className="tile-layout">
+                    <div className="file-icon">
+                      <FileText className="h-5 w-5" />
+                    </div>
+                    <div className="tile-body">
+                      <h2 className="mb-2 font-medium text-white">
+                        {transcript.title}<small>{transcript.status}</small>
+                      </h2>
+                      {transcript.summary && (
+                        <div className="tile-preview">
+                          {transcript.summary}
+                        </div>
+                      )}
+                      <div className="tile-detail">
+                        <Calendar className="h-4 w-4" />
+                        <span>{transcript.date}</span>
+                      </div>
+                      <div className="tile-meta">
+                        <div className="tile-detail">
+                          <Clock className="h-4 w-4" />
+                          <span>{transcript.time}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+ )
+}
