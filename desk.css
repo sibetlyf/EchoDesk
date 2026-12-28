@@ -149,3 +149,8 @@ body dialog:has(#officePreview){width:min(940px,94vw);padding:22px 26px}
 .docSave16{margin-top:16px;justify-content:flex-end}
 .docSave16 small{margin-right:auto}
 @media(max-width:620px){.docNav16{flex-wrap:wrap}.docNav16 select{width:100%;max-width:none}.docSave16{flex-wrap:wrap}.docSave16 small{width:100%}}
+#joinStatus:not(:empty){display:flex;align-items:center;gap:9px;padding:9px 13px;background:var(--hover);margin-block:10px;border-radius:10px;color:var(--sub)}
+#joinStatus[data-phase]:not([data-phase=""])::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--green)}
+#joinStatus[data-phase="pending"]:not(:empty)::before,#joinStatus[data-phase="gap"]:not(:empty)::before{background:var(--ac)}
+.dockWait17{color:#ceb3fa;white-space:nowrap;padding:0 6px}
+#joinStatus[data-phase="gap"]{background:var(--tint);color:var(--ac)}

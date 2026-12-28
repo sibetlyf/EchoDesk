@@ -16,12 +16,13 @@ def supported(url):
     )
 
 
-def attempt(page, url, report, seconds=120):
+def attempt(page, url, report, seconds=120, active=lambda:True):
     target = urlsplit(url).path.rstrip("/")
     deadline = monotonic() + seconds
     clicked = False
     last = ""
     while monotonic() < deadline and not page.is_closed():
+        if not active():return
         u = urlsplit(page.url)
         status = "请登录或手动加入"
         if (
@@ -73,14 +74,21 @@ def start(db, event, url, folder):
     if native.parse(url)[0]:
         return native.start(db, event, url)
 
+    def active():
+        with db() as c:
+            return bool(c.execute("""select 1 from calendar e join meetings m on e.mid=m.id
+                where e.id=? and e.url=? and e.state!='已取消'
+                and m.status in ('准备中','录制中','已暂停')""",(event,url)).fetchone())
+
     def report(status):
         with db() as c:
             c.execute(
-                "update calendar set state=? where id=? and url=?", (status, event, url)
+                "update calendar set state=? where id=? and url=? and state!='已取消' and mid in (select id from meetings where status in ('准备中','录制中','已暂停'))", (status, event, url)
             )
 
     def work():
         try:
+            if not active():return
             from playwright.sync_api import sync_playwright
 
             with sync_playwright() as pw:
@@ -92,8 +100,9 @@ def start(db, event, url, folder):
                 )
                 page = context.pages[0] if context.pages else context.new_page()
                 try:
+                    if not active():return
                     page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                    attempt(page, url, report)
+                    attempt(page, url, report,active=active)
                 except Exception:
                     report("请手动核对入会状态")
                 while context.pages:

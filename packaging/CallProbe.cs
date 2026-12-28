@@ -30,7 +30,7 @@ class CallProbe {
             if (Is(name,@"会议已结束|主持人已结束会议|This meeting has ended"))ended=true;
             if(button&&Is(name,@"离开会议|结束会议|离开|挂断|Leave( meeting)?|Hang up|End meeting"))leave=true;
             if(button&&Is(name,@"静音|解除静音|取消静音|共享屏幕|开启视频|关闭视频|Mute|Unmute|Share screen"))media=true;
-            if (code=="-")continue;
+            // Look for a preview even during read-only detection.
             if(c.ControlType==ControlType.Edit&&c.IsEnabled&&Regex.IsMatch(name+" "+c.AutomationId,@"会议号|会议码|Meeting.?ID|meeting.?code",RegexOptions.IgnoreCase))fields.Add(n);
             if(c.ControlType==ControlType.Text&&Regex.IsMatch(name,@"^(会议号|会议码|Meeting ID)?\s*[:：]?\s*[\d -]+$",RegexOptions.IgnoreCase)&&Regex.Replace(name,@"\D","")==code)match=true;
             if (!button||!c.IsEnabled) continue;
@@ -44,7 +44,8 @@ class CallProbe {
         if(network)return "reconnect";
         if(waiting)return "waiting";
         if(leave&&media)return "live";
-        if(code=="-"||leave||!Regex.IsMatch(code,@"^\d{6,11}$"))return "";
+        if(code=="-")return join.Count>0&&(fields.Count>0||camera||mic||ambiguous)?"preview":"";
+        if(leave||!Regex.IsMatch(code,@"^\d{6,11}$"))return "";
         if(fields.Count>1)return "verify";
         if(fields.Count==1){
             object value;
@@ -72,13 +73,34 @@ class CallProbe {
     static void Main(string[] args){
         string state="";
         if(args.Length!=2)return;
+        var targets=new List<Tuple<IntPtr,int>>();
         foreach(string h in args[0].Split(',')){
+            string[] pair=h.Split(':');
+            targets.Add(Tuple.Create(new IntPtr(long.Parse(pair[0])),int.Parse(pair[1])));
+        }
+        // Check all windows before a write. A portal may sit above an active call.
+        if(args[1]=="-"||targets.Count>1){
+            var previews=new List<Tuple<IntPtr,int>>();
+            bool failed=false;
+            foreach(var target in targets){
+                try{
+                    string next=Inspect(target.Item1,target.Item2,"-");
+                    if(next=="waiting"||next=="live"||next=="reconnect"){Console.Write(next);return;}
+                    if(next=="preview")previews.Add(target);
+                    if(next=="ended"||state=="")state=next;
+                }catch(Exception){failed=true;}
+            }
+            if(args[1]=="-"){Console.Write(state);return;}
+            if(failed||previews.Count>1){Console.Write("uncertain");return;}
+            if(state=="ended"){Console.Write(state);return;}
+            if(previews.Count==1)targets=previews;
+        }
+        foreach(var target in targets){
             try{
-                string[] pair=h.Split(':');
-                string next=Inspect(new IntPtr(long.Parse(pair[0])),int.Parse(pair[1]),args[1]);
+                string next=Inspect(target.Item1,target.Item2,args[1]);
                 if(next!="")state=next;
-                if(next=="opened"||next=="submitted"||next=="waiting"||next=="live"||next=="reconnect"||next=="filled")break;
-            }catch(Exception){}
+                if(next!=""&&next!="verify")break;
+            }catch(Exception){state="uncertain";break;}
         }
         Console.Write(state);
     }

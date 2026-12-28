@@ -28,12 +28,19 @@ class SetupFixture {
   if(cmd!="remove")Set("Archive",args.Length>2?args[2]:pkg);
   try{
    switch(cmd){
-    case "register":Invoke("Register","1.5.0");Invoke("Shortcut",true);break;
+    case "register":Invoke("Register","1.6.0");Invoke("Shortcut",true);break;
     case "install":Console.WriteLine(Invoke("Install",new object[]{null}));break;
     case "recover":Console.WriteLine(Invoke("Recover"));break;
     case "remove":Console.WriteLine(Invoke("Remove"));break;
+    case "transient":
+     using(var shortLock=File.Open(Path.Combine(home,"_internal","UserGuide.md"),FileMode.Open,FileAccess.Read,FileShare.Read)){
+      var release=new System.Threading.Thread(()=>{System.Threading.Thread.Sleep(480);shortLock.Dispose();});
+      release.Start();
+      Invoke("Idle");
+      release.Join();
+     }break;
     case "lock":
-     using(File.Open(Path.Combine(home,"EchoDesk.exe"),FileMode.Open,FileAccess.Read,FileShare.None)){
+     using(File.Open(Path.Combine(home,"_internal","UserGuide.md"),FileMode.Open,FileAccess.Read,FileShare.Read)){
       Invoke("Install",new object[]{null});
      }break;
     case "busy":
@@ -41,6 +48,6 @@ class SetupFixture {
     default:return 2;
    }
    return 0;
-  }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+  }catch(Exception ex){Console.OutputEncoding=System.Text.Encoding.UTF8;Console.Error.WriteLine(ex);return 1;}
  }
 }

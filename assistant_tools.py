@@ -73,17 +73,19 @@ def meeting_url(value):
     return url
 
 
+def recent_room(c,url):
+    if not url:return None
+    row=c.execute("""select m.id from meetings m join rooms r on r.mid=m.id
+        where r.url=? and m.status in ('准备中','录制中','已暂停')
+        and (m.status!='准备中' or m.created>=datetime('now','localtime','-15 minutes'))
+        order by m.rowid desc limit 1""",(url,)).fetchone()
+    return row[0] if row else None
+
 def prepare(c, title, url, force=False):
     import uuid
 
-    if url and not force:
-        existing = c.execute(
-            """select m.id from meetings m join rooms r on r.mid=m.id
-            where r.url=? and m.status in ('准备中','录制中','已暂停') order by m.rowid desc limit 1""",
-            (url,),
-        ).fetchone()
-        if existing:
-            return existing[0]
+    if not force and (existing:=recent_room(c,url)):
+        return existing
     mid = uuid.uuid4().hex
     c.execute(
         "insert into meetings(id,title,status) values(?,?,'准备中')", (mid, title)
@@ -110,7 +112,10 @@ def tick(db, open_link, now, auto=None):
             return
         local = bool(re.fullmatch("echo-local:[a-f0-9]{32}", row["url"]))
         url = row["url"] if local else meeting_url(row["url"])
-        mid = prepare(c, row["title"], "" if local else url)
+        if not local and (mid:=recent_room(c,url)):
+            c.execute("update calendar set state='已关联会议',mid=? where id=?",(mid,row['id']))
+            return
+        mid = prepare(c, row["title"], "" if local else url, True)
         c.execute(
             "update calendar set state='正在打开',mid=? where id=?", (mid, row["id"])
         )

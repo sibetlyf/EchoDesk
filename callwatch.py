@@ -3,6 +3,7 @@ import ctypes as ct
 from ctypes import wintypes as w
 import hashlib, os, time, json, re, subprocess, threading
 from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor,wait
 import psutil
 import native_meeting as native
 from runtime_paths import ROOT
@@ -74,12 +75,18 @@ def ui_probe(handles,code='',expected=''):
             timeout=3.5,creationflags=subprocess.CREATE_NO_WINDOW,capture_output=True)
         if code and r.returncode:return 'uncertain'
         return r.stdout.decode('ascii','ignore').strip()
-    except subprocess.TimeoutExpired:return 'uncertain' if code else ''
+    except subprocess.TimeoutExpired:
+        # The action may already have reached the client. Recheck without a code;
+        # a read-only timeout terminates immediately and can never submit again.
+        if not code:return ''
+        observed=ui_probe(handles,'',expected)
+        return observed if observed in ('live','waiting','reconnect','ended') else 'uncertain'
     except OSError:return ''
 
 def classify(key,windows,hint=''):
     if hint=='reconnect' or any(RECONNECT.search(t) for _,_,t in windows):return 'reconnect'
     if hint=='waiting':return 'waiting'
+    if hint=='preview':return 'running'
     if hint=='ended' or any(END.search(t) for _,_,t in windows):return 'ended'
     if hint=='live' or any(cl in CLASSES.get(key,()) for _,cl,_ in windows):return 'live'
     if any(TITLE.search(t) for _,_,t in windows):return 'possible'
@@ -92,11 +99,14 @@ class Life:
     count:int=0
     last:str=''
     grace:int=90
+    ended_cleanly:bool=False
     def step(self,signal,now):
         self.count=self.count+1 if signal==self.last else 1
         self.last=signal
         if self.phase=='blocked':
-            if signal in ('absent','running','ended') and self.count>=3:self.phase='idle'
+            if (signal in ('absent','running','ended') and self.count>=3) or (self.ended_cleanly and signal=='waiting' and self.count>=2):
+                self.phase='idle'
+                self.ended_cleanly=False
             return ''
         if self.phase=='idle' and signal=='live' and self.count>=2:
             self.phase='active';return 'start'
@@ -104,6 +114,7 @@ class Life:
             self.since=now;self.phase='gap';return 'suspend'
         if self.phase=='gap':
             if (signal=='ended' and self.count>=2) or now-self.since>=self.grace:
+                self.ended_cleanly=signal=='ended' and self.count>=2
                 self.phase='blocked';return 'finish'
             if signal=='live' and self.count>=2:
                 self.phase='active';return 'resume'
@@ -123,6 +134,8 @@ class Supervisor:
     def __init__(self,db,begin,control,current):
         self.db,self.begin,self.control,self.current=db,begin,control,current
         self.lives={};self.bindings={};self.states={};self.lock=threading.RLock()
+        self.pending={}
+        self.inflight={}
         self.stop=threading.Event()
         self.rescan=threading.Event()
         self.generation=0
@@ -152,24 +165,56 @@ class Supervisor:
             with self.db() as c:
                 if mode=='remove':c.execute("delete from triggers where key=?",(key,))
                 else:c.execute("insert or replace into triggers values(?,?,?,?)",(key,name,mode,json.dumps(d.get('tracks',{}))))
+            self.pending.pop(key,None)
             if key in self.bindings:
                 self.control(self.bindings.pop(key),'finish')
                 self.lives[key]=Life('blocked')
             else:self.lives.pop(key,None)
             self.generation+=1
             self.rescan.set()
+    def follow(self,key,mid):
+        """A recording started by the user may precede the client's live controls."""
+        with self.lock:
+            if not key or self.current()!=mid:return
+            rule=self.config()[0].get(key,{})
+            if (key not in APPS and not rule) or rule.get('mode')=='off':return
+            life=self.lives.get(key)
+            if life and life.phase=='active' and life.last=='live' and life.count>=2:
+                self.bindings[key]=mid
+                self.pending.pop(key,None)
+            else:
+                self.pending[key]=mid
+                self.lives[key]=Life()
+            self.rescan.set()
+    def connection(self,mid):
+        if not mid or self.current()!=mid:return None
+        with self.lock:
+            for key,m in self.pending.items():
+                if mid==m:return dict(phase='pending',key=key)
+            for key,m in self.bindings.items():
+                if mid!=m:continue
+                life=self.lives[key]
+                left=max(0,int(life.grace-(time.monotonic()-life.since)+.999)) if life.phase=='gap' else None
+                return dict(phase=life.phase,key=key,remaining=left)
     def apply(self,key,name,mode,signal,now,grace,options):
         with self.lock:
             life=self.lives.setdefault(key,Life())
             life.grace=grace
             mid=self.bindings.get(key)
+            pending=self.pending.get(key)
+            if pending and (self.current()!=pending or mode=='off'):
+                self.pending.pop(key,None);pending=None
+                life.phase='blocked'
             if mid and self.current()!=mid:
                 self.bindings.pop(key,None);mid=None;life.phase='blocked'
             if mode=='off':life.phase='blocked';return
             action=life.step(signal,now)
             if not action:return
             if action=='start':
-                if mode=='auto' and not self.current():
+                if pending:
+                    self.bindings[key]=self.pending.pop(key)
+                    self.log(pending,'bound',name+' · 手动记录已关联通话')
+                elif mode=='auto' and not self.current():
                     try:
                         mid=self.begin(key,name,options)
                         self.bindings[key]=mid
@@ -185,12 +230,42 @@ class Supervisor:
                 self.control(mid,action)
                 self.log(mid,action,{'suspend':'失去通话信号，暂停采集','resume':'通话恢复，继续同一份转写','finish':'已确认结束或重连超时，开始整理'}[action])
                 if action=='finish':self.bindings.pop(key,None)
-    def scan(self):
+    def probe_batch(self,procs,rules,generation,pool):
+        # Do not serialize UI Automation timeouts across all open clients. A slow
+        # app owns at most one future; discard results for retired HWNDs/rules.
+        active={}
+        for key,p in procs.items():
+            if key not in APPS or rules.get(key,{}).get('mode')=='off':continue
+            handles=[h for h,_,_ in p['windows']]
+            if not handles:continue
+            active[key]=(generation,tuple(handles))
+        if pool is None:return {k:ui_probe(list(v[1])) for k,v in active.items()}
+        for k,(stamp,future) in list(self.inflight.items()):
+            if active.get(k)!=stamp:
+                if future.done() or future.cancel():self.inflight.pop(k)
+                else:self.inflight[k]=(None,future)
+        fresh=[]
+        for k,stamp in active.items():
+            if k not in self.inflight:
+                job=pool.submit(ui_probe,list(stamp[1]))
+                self.inflight[k]=(stamp,job)
+                fresh.append(job)
+        if fresh:wait(fresh,timeout=.32)
+        hints={}
+        for k,stamp in active.items():
+            prior,job=self.inflight[k]
+            if prior==stamp and job.done():
+                self.inflight.pop(k)
+                hints[k]=job.result()
+            else:hints[k]=None
+        return hints
+    def scan(self,pool=None):
         with self.lock:
             rules,grace=self.config()
             generation=self.generation
         procs=desktop()
         custom=desktop(True) if any(x not in APPS for x in rules) else {}
+        hints=self.probe_batch(procs,rules,generation,pool)
         states={}
         for k in dict.fromkeys([*APPS,*rules]):
             r=rules.get(k,{});mode=r.get('mode','ask')
@@ -200,7 +275,10 @@ class Supervisor:
             if k not in APPS:sig='live' if p else 'absent'
             elif not p:sig='absent'
             else:
-                sig=classify(k,windows,ui_probe([h for h,_,_ in windows]) if mode!='off' else '')
+                if k in hints and hints[k] is None:
+                    if k in self.states:states[k]=self.states[k]
+                    continue
+                sig=classify(k,windows,hints.get(k,''))
                 if sig=='absent':sig='running'
             with self.lock:
                 # A rule edit can race a slow window probe. Never apply a stale grant.
@@ -214,12 +292,12 @@ class Supervisor:
         with self.lock:
             if self.generation==generation:self.states=states
     def loop(self):
-        while not self.stop.is_set():
-            self.rescan.clear()
-            try:self.scan();self.problem=''
-            except Exception as e:self.problem=str(e)[:130]
-            # Fast second sample on entry/reconnection; retain the two-signal requirement.
-            settling=any(l.count==1 and l.last in ('live','ended') for l in self.lives.copy().values())
-            self.rescan.wait(.24 if settling else .65 if self.bindings else .85)
+        with ThreadPoolExecutor(max_workers=4,thread_name_prefix='call-probe') as pool:
+            while not self.stop.is_set():
+                self.rescan.clear()
+                try:self.scan(pool);self.problem=''
+                except Exception as e:self.problem=str(e)[:130]
+                settling=any(l.count==1 and l.last in ('live','ended') for l in self.lives.copy().values())
+                self.rescan.wait(.24 if settling or self.inflight else .65 if self.bindings else .85)
 
 

@@ -15,7 +15,24 @@ class Fixture : Form {
    Btn(state=="privacy"?"静音":"解除静音",0);Btn("开启视频",1);
    Btn("加入会议",2).Click+=(s,e)=>{Text="submitted";if(state=="chain"){Controls.Clear();Btn("离开会议",0);Btn("共享屏幕",1);}};
   }
-  Shown+=(s,e)=>Console.WriteLine(Handle.ToInt64());
+  Shown+=(s,e)=>{
+   Console.WriteLine(Handle.ToInt64());
+   if(state=="controlled"){
+    var thread=new System.Threading.Thread(()=>{
+     string line;
+     while((line=Console.ReadLine())!=null){
+      string command=line;
+      Invoke(new Action(()=>{
+       Controls.Clear();
+       if(command=="live"){Btn("离开会议",0);Btn("共享屏幕",1);}
+       else Controls.Add(new Label{Text=command=="ended"?"会议已结束":command=="reconnect"?"正在重新连接":"等候室",AutoSize=true});
+       Console.WriteLine(command);
+      }));
+     }
+    });
+    thread.IsBackground=true;thread.Start();
+   }
+  };
   var timer=new Timer{Interval=52000};timer.Tick+=(s,e)=>Close();timer.Start();
  }
  Button Btn(string t,int i){

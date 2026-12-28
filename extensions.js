@@ -68,7 +68,7 @@ export async function pulse(){
   if(banner.dataset.pending!==String(d.grant.pending)){banner.dataset.pending=String(d.grant.pending);banner.innerHTML=(d.grant.pending?'即将输出代答':'已授权本场一次代答')+b('立即取消','cancelOwn','','soft')}
  }else $('cancelBanner')?.remove()
  if(api.read().mid!==mid||d.mid!==mid||!$('pulse11'))return
- $('pulse11').textContent=d.waiting?'通话暂时中断，正在等待原会议恢复…':Object.values(d.recovering).join(' ')||(d.lag>1?'后台还有 '+d.lag+' 段音频正在识别':'')
+ $('pulse11').textContent=d.waiting&&api.read().state.connection?.phase!=='gap'?'通话暂时中断，正在等待原会议恢复…':Object.values(d.recovering).join(' ')||(d.lag>1?'后台还有 '+d.lag+' 段音频正在识别':'')
  }catch{}finally{busy=false}
 }
 async function detect(){
@@ -176,10 +176,18 @@ export async function extras(a,id,el){
  case 'saveRule':await json('watch',{...Object.fromEntries(new FormData($('rule11'))),consent:$('rule11').elements.consent.checked,key:id});await detect();break
  case 'delRule':await json('watch',{key:id,mode:'remove'});await detect();break
  case 'ignoreSignal':await json('watch',{ignore:id});break
+ case 'pickRoom':
  case 'monitorRoom':{
   const x=await json('watch'),r=x.apps.find(e=>e.key===id)
   if(!r)throw Error('检测信息已变化')
-  const data=await json('join',{title:r.name+' '+new Date().toLocaleTimeString(),url:''})
+  if(r.mid){await api.go('meeting',r.mid);break}
+  if(!['live','possible'].includes(r.signal))throw Error('通话状态已变化，请重新检测')
+  const choice=a==='pickRoom'?$('pendingRoom').value:''
+  const data=await json('join',{title:r.name+' '+new Date().toLocaleTimeString(),watch:id,selected:choice==='new'?'':choice,new:choice==='new',url:''})
+  if(data.choices){
+   api.popup('选择要接续的会议','<p>'+esc(r.name)+' 有多场待入会议。选择对应预约可保留已写的笔记。</p><label>会议记录<select id="pendingRoom">'+data.choices.map(c=>opt(c.id,c.title+' · '+c.created.slice(11,16),'')).join('')+opt('new','单独新建会议','')+'</select></label>'+b('下一步，选择录音设备','pickRoom',id,'primary'))
+   break
+  }
   await api.go('meeting',data.id);watchKey={id,mid:data.id}
   document.querySelector('[data-action="recordRoom"]')?.click();break}
  case 'beginRoom':if(watchKey?.mid===api.read().mid&&$('capture')&&!$('capture').elements.watch){let h=document.createElement('input');h.type='hidden';h.value=watchKey.id;h.name='watch';$('capture').append(h)}return false

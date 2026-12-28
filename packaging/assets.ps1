@@ -4,7 +4,7 @@ $base='dist/EchoDesk/_internal'
 if($LASTEXITCODE){throw "Guide generation failed"}
 Copy-Item docs/guide.js,build/guide.html,RELEASE.md -Destination $base -Force
 New-Item -ItemType Directory -Path "$base/docs" -Force|Out-Null
-Copy-Item docs/example14.png,docs/handoff14.png,docs/history14.png,docs/conflict15.png,docs/office16.png -Destination "$base/docs" -Force
+Copy-Item docs/example14.png,docs/handoff14.png,docs/history14.png,docs/conflict15.png,docs/office16.png,docs/reconnect17.png -Destination "$base/docs" -Force
 Copy-Item index.html,ui.css,main.js,transcriptFind.js,workspace.js,workspace.css,asr_models.json,optional.json,CallProbe.exe,*LICENSE* -Destination $base -Force
 foreach($asset in 'desk.css','extensions.js','THIRD_PARTY.md','UserGuide.md'){if(Test-Path $asset){Copy-Item $asset -Destination $base -Force}}
 if(Test-Path "$base/models"){ throw "Model weights must not be in dist. Run build.ps1." }

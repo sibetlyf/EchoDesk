@@ -74,7 +74,7 @@ def init(connect=None):
         pragma journal_mode=WAL;
         create table if not exists calendar(id integer primary key,title text,due text,url text,state text default '已计划');
         create unique index if not exists once_scheduled on calendar(due,url) where state='已计划';
-        update calendar set state='请核对' where state='正在打开';
+        update calendar set state='请核对' where state in ('正在打开','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行');
         create table if not exists meetings(
           id text primary key,title text,created text default(datetime('now','localtime')),
           status text,note text default '', error text default '');
@@ -681,6 +681,7 @@ def first_tour():
 @app.get("/api/state")
 def state():
     mid = request.args.get("id", "")
+    connection=watch.connection(mid)
     with db() as c:
         c.execute("begin")
         cfg = engine.settings(c)
@@ -689,6 +690,8 @@ def state():
             dict(
                 kind="recording",
                 paused=cap.paused.is_set(),
+                networkHold=cap.network_hold,
+                manualHold=cap.manual_hold,
                 elapsedMs=max(cap.frames.copy().values(), default=0) * 1000 / RATE,
                 at=int(time.time() * 1000),
                 level=max(cap.levels.copy().values(), default=0),
@@ -700,6 +703,7 @@ def state():
         result=dict(cursor=cursor.value,
             welcome=not c.execute("select dismissed from onboarding where id=1").fetchone()[0],
             recording=recording,
+            connection=connection,
             signals=None if not cursor.dirty('signals') else radar.cards(c,mid) if cfg["agent"] else [],
             revision=rows(c,"select phase,progress,detail,source from rereads where mid=?",(mid,)),
             suggestions=copilot.reply_context.present(c,rows(c,"""select j.*,l.text,l.speaker,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
@@ -729,7 +733,7 @@ def state():
                 "select 1 from agent_pauses where mid=?", (mid,)
             ).fetchone()
             else [],
-            rooms=None if not cursor.dirty('meetings') else rows(c, "select mid from rooms"),
+            rooms=None if not cursor.dirty('meetings') else rows(c, "select mid,(url like 'echo-room:%') as numbered from rooms"),
             joinStatus=(
                 c.execute(
                     "select state from calendar where mid=? order by id desc limit 1",
@@ -758,7 +762,7 @@ def state():
             voices=None if not cursor.dirty('voices') else rows(c, "select id,name,created from voices order by id desc"),
             levels=cap.levels.copy() if cap and cap.mid == mid else {},
         )
-        return jsonify({key:value for key,value in result.items() if value is not None or key=='recording'})
+        return jsonify({key:value for key,value in result.items() if value is not None or key in ('recording','connection')})
 
 
 @app.post("/api/meeting")
@@ -1307,13 +1311,24 @@ def notes():
 
 @app.post("/api/join")
 def join():
-    from assistant_tools import meeting_url
+    from assistant_tools import meeting_url,recent_room
 
     data = request.json
     mid = data.get("mid")
     event = data.get("event")
     with db() as c:
         c.execute("begin immediate")
+        if data.get('watch'):
+            key=data['watch']
+            if data.get('event') or data.get('mid') or data.get('url'):raise ValueError('请通过会议检测入口选择记录')
+            options=prepared_for(c,key)
+            if not data.get('new') and options:
+                selected=data.get('selected')
+                if selected and selected not in {r['id'] for r in options}:raise ValueError('待入会议已变更，请刷新')
+                if not selected and len(options)>1:
+                    return jsonify(choices=[dict(id=r['id'],title=r['title'],created=r['created']) for r in options])
+                return jsonify(id=selected or options[0]['id'],opened=True,hasLink=False,reused=True)
+            if data.get('selected'):raise ValueError('待入会议已变更，请刷新')
         if mid:
             row = c.execute("select url from rooms where mid=?", (mid,)).fetchone()
             if not row:
@@ -1327,6 +1342,9 @@ def join():
                 ).fetchone()
                 if not row:
                     abort(404)
+                if row['state']=='已取消':raise ValueError('日程已取消，无法加入')
+                if row['mid']:
+                    return jsonify(id=row['mid'],opened=True,hasLink=bool(row['url'] and not row['url'].startswith('echo-local:')),reused=True)
                 title = row["title"]
                 if row["url"].startswith("echo-local:"):
                     mid = row["mid"] or prepare(c, title, "")
@@ -1342,9 +1360,12 @@ def join():
                     if data.get("url", "").strip()
                     else ""
                 )
-            if event and row["state"] == "正在打开" and row["mid"]:
-                return jsonify(id=row["mid"], opened=True, hasLink=True)
-            mid = prepare(c, title, url, data.get("new"))
+            if url and not data.get('new'):
+                prior=recent_room(c,url)
+                if prior:
+                    if event:c.execute("update calendar set state='已关联会议',mid=? where id=?",(prior,event))
+                    return jsonify(id=prior,opened=True,hasLink=True,reused=True)
+            mid = prepare(c, title, url, bool(url) or data.get("new"))
             if event:
                 c.execute(
                     "update calendar set state='手动打开',mid=? where id=?",
@@ -1352,23 +1373,33 @@ def join():
                 )
         if url and not mid:
             abort(400)
+        if data.get('mid') and url:
+            last=c.execute("select state from calendar where mid=? order by id desc limit 1",(mid,)).fetchone()
+            if last and last[0] in ('正在打开','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行'):
+                return jsonify(id=mid,opened=True,hasLink=True,reused=True)
+            if url.startswith('echo-room:') and data.get('retry') and c.execute("select 1 from meetings where id=? and status='准备中'",(mid,)).fetchone():
+                event=c.execute("""insert into calendar(title,due,url,auto,mid,state)
+                    select title,datetime('now','localtime'),?,1,id,'正在打开' from meetings where id=?""",(url,mid)).lastrowid
+                c.commit()
+                auto_join.start(db,event,url,DATA)
+                return jsonify(id=mid,opened=True,hasLink=True,automatic=True)
         if (
             url
             and not data.get("mid")
             and (data.get("automatic") or (event and row["auto"]))
-            and native.parse(url)[0]
+            and auto_join.supported(url)
         ):
             if event:
                 c.execute("update calendar set state='正在打开' where id=?", (event,))
                 c.commit()
-                native.start(db, event, url)
+                auto_join.start(db, event, url, DATA)
                 return jsonify(id=mid, opened=True, hasLink=True, automatic=True)
             event = c.execute(
                 "insert into calendar(title,due,url,auto,mid,state) values(?,datetime('now','localtime'),?,1,?,'正在打开')",
                 (title, url, mid),
             ).lastrowid
             c.commit()
-            native.start(db, event, url)
+            auto_join.start(db, event, url, DATA)
             return jsonify(id=mid, opened=True, hasLink=True, automatic=True)
     opened = False
     if url:
@@ -1413,12 +1444,7 @@ def room_record(mid):
         with db() as c:
             source=c.execute('select url from rooms where mid=?',(mid,)).fetchone()
         if source:watch_key=native.parse(source[0])[0]
-    if watch_key:
-        with watch.lock:
-            entry=watch.states.get(watch_key)
-            if entry and entry['signal']=='live' and entry['mode']!='off':
-                watch.bindings[watch_key]=mid
-                watch.lives[watch_key].phase='active'
+    if watch_key:watch.follow(watch_key,mid)
     return jsonify(ok=True)
 
 
@@ -1616,6 +1642,11 @@ def handle_signal(mid,op):
                 status(mid,'录制中')
             else:status(mid,'已暂停','通话恢复，仍保留手动暂停')
 
+def prepared_for(c,key):
+    return [dict(r) for r in c.execute("""select m.id,m.title,m.created,r.url from meetings m join rooms r on m.id=r.mid
+        where m.status='准备中' and m.created>=datetime('now','localtime','-15 minutes')
+        order by m.rowid desc""") if native.parse(r['url'])[0]==key]
+
 def begin_auto(key,name,tracks):
     global current
     with guard:
@@ -1628,8 +1659,7 @@ def begin_auto(key,name,tracks):
             chosen[track]=int(matches[0]['id'])
         if not chosen:raise ValueError('请选择音轨')
         with db() as c:
-            existing=[r['id'] for r in c.execute("""select distinct m.id,r.url from meetings m join rooms r on m.id=r.mid
-                where m.status='准备中' and m.created>=datetime('now','localtime','-15 minutes')""") if native.parse(r['url'])[0]==key]
+            existing=[r['id'] for r in prepared_for(c,key)]
         if len(existing)>1:raise ValueError('存在多场待入会议，请手动选择')
         mid=existing[0] if existing else uuid.uuid4().hex
         cap=Capture(mid,chosen)

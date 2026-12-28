@@ -70,7 +70,7 @@ function Dock({meeting:m,recording}){
  const paused=m.status==='已暂停'
  return <RecordingPill expanded muted={paused} time={time}>
  <button data-action="meeting" data-id={m.id} className="dock-title">{m.title}</button>
- <button data-action="dockToggle" data-id={m.id} aria-label={paused?'继续录制':'暂停录制'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>
+ {recording?.networkHold?<small className="dockWait17">等待重连</small>:<button data-action="dockToggle" data-id={m.id} aria-label={paused?'继续录制':'暂停录制'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
  <button data-action="dockStop" data-id={m.id} aria-label="结束"><Square size={13} fill="currentColor"/></button></RecordingPill>
 }
 export function recordingView(s){
@@ -80,8 +80,14 @@ export function recordingView(s){
 }
 import {MeetingHeader} from './amurex/MeetingHeader'
 import {Transcript,Partial} from './yogurt/Transcript'
+export function meetingHeader(state,m){
+ if(!m)return
+ const room=state.rooms.find(r=>r.mid===m.id)
+ const starting=m.status==='准备中'&&['正在打开','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行'].includes(state.joinStatus)
+ mount('meeting-header',<MeetingHeader m={m} links={room} starting={starting} disconnected={state.connection?.phase==='gap'} audio={state.lines.some(l=>l.track!=='text')}/>)
+}
 export function meetingView(state,m,live,visible=state.lines){
- mount('meeting-header',<MeetingHeader m={m} links={state.rooms.some(r=>r.mid===m.id)} audio={state.lines.some(l=>l.track!=='text')}/>)
+ meetingHeader(state,m)
  mount('lines',<Transcript lines={visible} live={live}/>)
  partialView(state.partial)
 }

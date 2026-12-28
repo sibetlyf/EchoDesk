@@ -1,5 +1,5 @@
 import {extension,toolbar,extras,pulse,afterPage,replyCard} from './extensions.js'
-import {markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,partialView} from './workspace.js'
+import {markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,meetingHeader,partialView} from './workspace.js'
 const platforms=['腾讯会议','移动会议','飞书会议','钉钉会议'].map((name,i)=>({name,id:['wemeet','cloudvideo','feishu','dingtalk'][i]}))
 let agendaTarget
 function validateMeetingCode(input){
@@ -98,12 +98,19 @@ function board(){
 function libraryCards(list){
  return list.map(m=>'<article><div class="row between"><small>'+m.created+'</small><span class="tag">'+m.status+'</span></div><h2>'+escapeText(m.title)+'</h2><div class="row between"><small>'+state.items.filter(i=>i.m===m.id&&i.state!=='已忽略').length+' 条提取结果</small>'+button('打开会议 →','meeting',m.id,'link')+'</div></article>').join('')||empty('还没有会议')
 }
+function callProgress(){
+ const c=state.connection
+ if(!c)return ['准备中','录制中','已暂停'].includes(current()?.status)?state.joinStatus||'':''
+ if(c.phase==='pending')return '已开始手动录音 · 等待确认会中信号后关联断线保护'
+ if(c.phase==='gap')return '通话信号中断 · 录音已暂停 · 还可等待 '+c.remaining+' 秒'+(state.recording?.manualHold?' · 恢复连接后仍需手动继续':' · 重连后接续当前记录')
+ return state.recording?.manualHold?'通话已关联 · 已手动暂停':'通话已关联 · 断线后自动接续当前记录'
+}
 function meeting(){
  const m=current()
  if(!m)return empty('未找到会议')
  return '<div id="meeting-header"></div>'+
- (m.error?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
- (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ (m.error&&!(state.connection&&['通话信号中断，等待重连','通话恢复，仍保留手动暂停'].includes(m.error))?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
+ (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
  '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div class="row range13"></div><div id="lines"></div><div class="row range13"></div></section>'+
@@ -183,7 +190,7 @@ function paintPin(){
  const recent=m?.id===mid?state.lines.slice(-2).map(l=>l.text).join(' '):''
  const live=Object.values(state.partial||{}).filter(Boolean).join(' ')
  const content=(m?.id===mid&&busy(m)&&(recent||live)?(recent+' '+live):'')||report?.body||facts.slice(0,5).map(i=>i.kind+' · '+i.text).join('\n')||recent
- floating.document.body.innerHTML='<small>回声　/　会议纪要</small><h2>'+escapeText(m?.title||'还没有会议')+'</h2><small>'+escapeText(report?.phase||m?.status)+'</small><p class="text">'+escapeText(content||'开始会议后在这里查看最新内容。')+'</p>'+(m?button('打开会议','meeting',m.id,'primary'):button('线下会议','offline','','primary'))
+ floating.document.body.innerHTML='<small>回声　/　会议纪要</small><h2>'+escapeText(m?.title||'还没有会议')+'</h2><small>'+escapeText(m?.id===mid&&state.connection?callProgress():report?.phase||m?.status)+'</small><p class="text">'+escapeText(content||'开始会议后在这里查看最新内容。')+'</p>'+(m?button('打开会议','meeting',m.id,'primary'):button('线下会议','offline','','primary'))
 }
 
 let pane='transcript'
@@ -339,9 +346,10 @@ function onPage(){
 async function roomAction(action,id){
  const q=$('roomLink')?.value.trim()
  if(action==='join'&&!q)return notify('请粘贴会议链接，或选择线下会议')
- const data=action==='joinEvent'?{event:id}:action==='rejoin'?{mid}:action==='offline'?{url:''}:invitationData($('joinForm'))
+ const data=action==='joinEvent'?{event:id}:action==='rejoin'?{mid,retry:id==='retry'}:action==='offline'?{url:''}:invitationData($('joinForm'))
  const result=await json('join',data)
  await go('meeting',result.id)
+ if(result.reused)return notify('已打开原会议记录，没有重复发起入会')
  if(result.automatic)return notify('已开始核对客户端和会议号')
  if(result.hasLink)notify(result.opened?'已请求打开会议链接，请在客户端确认加入':'无法打开邀请，请检查默认浏览器')
 }
@@ -457,7 +465,11 @@ async function refresh(full=true){
   answerView()
   if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
   if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
-  if($('joinStatus'))$('joinStatus').textContent=state.joinStatus||''
+  if($('joinStatus')){
+   $('joinStatus').textContent=callProgress()
+   $('joinStatus').dataset.phase=state.connection?.phase||''
+  }
+  if(old.connection?.phase!==state.connection?.phase||old.joinStatus!==state.joinStatus)meetingHeader(state,current())
   if($('partial'))partialView(state.partial)
   if(old.messages!==state.messages&&$('thread'))$('thread').innerHTML=threadView()
   if((old.signals!==state.signals||JSON.stringify(old.suggestions)!==JSON.stringify(state.suggestions)||old.lines!==state.lines||old.followups!==state.followups||old.items!==state.items)&&$('agentPanel')){

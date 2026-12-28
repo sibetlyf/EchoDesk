@@ -11,7 +11,7 @@ using System.Security.Cryptography;
 using System.Windows.Forms;
 
 class Setup {
- const string Version="1.6.0";
+ const string Version="1.7.0";
  const string Manifest="manifest.sha256";
  static string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoDesk-x64";
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","EchoDesk-x64");
@@ -55,12 +55,22 @@ class Setup {
  }
  static void Idle(){
   var files=Inventory(Base);
-  try{
-   foreach(string item in files.Keys){
-    string p=Path.Combine(Base,item);
-    if(File.Exists(p))using(File.Open(p,FileMode.Open,FileAccess.Read,FileShare.None)){}
+  int retries=0;
+  foreach(string item in files.Keys){
+   string p=Path.Combine(Base,item);
+   if(!File.Exists(p))continue;
+   while(true){
+    try{
+     using(File.Open(p,FileMode.Open,FileAccess.Read,FileShare.None)){}
+     break;
+    }catch(IOException ex){
+     int code=ex.HResult&0xffff;
+     if(code!=32&&code!=33)throw;
+     if(retries>=5)throw new IOException("回声文件仍被占用，请退出托盘后重试。文件为 "+item,ex);
+     System.Threading.Thread.Sleep(80<<retries++);
+    }
    }
-  }catch(IOException){throw new IOException("有程序正在使用回声。请完成会议整理，从托盘退出助手后重试。");}
+  }
  }
  // Only remove unchanged package files. Anything else remains in a separate directory.
  static string Retire(string folder){
