@@ -39,7 +39,7 @@ const Row=memo(function Row({line:l,live}){
   {l.track==='text'?<small>文字记录</small>:<>
    <button className="link" data-action="play" data-id={l.id} disabled={!playable} aria-label={'从 '+time+' 回放'}>▶ <time data-testid="transcript-time">{time}</time></button>
    {l.score!=null&&<small>相似度 {l.score}</small>}
-   <button className="link" data-action="starLine" data-id={l.id}>收藏</button>{playable&&<button className="link" data-action="extract" data-id={l.id}>提取声纹</button>}
+   <button className="link" data-action="starLine" data-id={l.id}>收藏</button>{playable&&<button className="link" data-action="extract" data-id={l.id}>提取并保存声纹</button>}
   </>}
   </div>
   <p data-testid="transcript-text">{l.text}</p>

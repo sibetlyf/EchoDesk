@@ -863,6 +863,7 @@ def state():
                 where l.m=? order by j.line desc limit 1""",(mid,))) if mid and cfg['agent'] else [],
             model=cfg["model"] if cfg["provider"]!="rules" else "",
             shared=None if not cursor.dirty('notes') else [r[0] for r in c.execute('select nid from library')],
+            speakerReady=(model_store.BASE/'speaker.onnx').is_file(),
             audioReady=speech_ready(cfg),recordOnly=getattr(current,'record_only',False),
             settings=cfg,modelStatus=engine.transport_status(cfg),
             hotkeyStatus=desktop_voice.status,
@@ -1508,10 +1509,15 @@ def join():
                 return jsonify(id=selected or options[0]['id'],opened=True,hasLink=False,reused=True)
             if data.get('selected'):raise ValueError('待入会议已变更，请刷新')
         if mid:
-            row = c.execute("select url from rooms where mid=?", (mid,)).fetchone()
+            row = c.execute("select r.url,m.status,m.title from rooms r join meetings m on m.id=r.mid where r.mid=?", (mid,)).fetchone()
             if not row:
                 abort(404)
             url = meeting_url(row["url"])
+            if row['status'] in ('收尾中','复核中','已整理','已中断'):
+                # Never reopen the old WAV for writing while its full pass is running.
+                existing=recent_room(c,url)
+                if existing:return jsonify(id=existing,opened=True,hasLink=True,reused=True)
+                mid=prepare(c,row['title'],url,True)
         else:
             title = data.get("title", "").strip() or "即时会议"
             if event:

@@ -118,6 +118,7 @@ class Life:
     reconnecting:bool=False
 
     def deadline(self):
+        if self.last in ('absent','closed'):return self.stable_since+.5
         end=self.since+self.grace
         if self.reconnecting:return end
         if self.last=='lobby':return min(end,self.stable_since+3)
@@ -129,7 +130,7 @@ class Life:
         self.count=self.count+1 if signal==self.last else 1
         self.last=signal
         if self.phase=='blocked':
-            if (signal in ('absent','running','ended','lobby') and self.count>=3) or (self.ended_cleanly and signal=='waiting' and self.count>=2):
+            if (signal in ('absent','closed','running','ended','lobby') and self.count>=3) or (self.ended_cleanly and signal=='waiting' and self.count>=2):
                 self.phase='idle'
                 self.ended_cleanly=False
             return ''
@@ -139,6 +140,10 @@ class Life:
             self.reconnecting=signal in ('reconnect','waiting')
             self.since=now;self.phase='gap';return 'suspend'
         if self.phase=='gap':
+            # A confirmed exit overrides a previous reconnect indication.
+            if signal in ('absent','closed') and self.count>=2:
+                self.phase='idle';self.reconnecting=False;self.notice=''
+                return 'finish'
             if signal in ('reconnect','waiting'):self.reconnecting=True
             returned=signal in ('running','lobby') and not self.reconnecting and self.count>=3 and now>=self.deadline()
             if (signal=='ended' and self.count>=2) or returned or now-self.since>=self.grace:
@@ -164,6 +169,7 @@ class Supervisor:
         self.lives={};self.bindings={};self.states={};self.lock=threading.RLock()
         self.pending={}
         self.call_handles={}
+        self.finishing={}
         self.inflight={}
         self.stop=threading.Event()
         self.rescan=threading.Event()
@@ -229,7 +235,7 @@ class Supervisor:
                 if mid!=m:continue
                 life=self.lives[key]
                 left=max(0,int(life.deadline()-time.monotonic()+.999)) if life.phase=='gap' else None
-                return dict(phase=life.phase,key=key,remaining=left,closing=life.phase=='gap' and not life.reconnecting and life.last in ('running','lobby'))
+                return dict(phase=life.phase,key=key,remaining=left,closing=life.phase=='gap' and (life.last in ('closed','absent') or not life.reconnecting and life.last in ('running','lobby')))
     def alerts(self):
         with self.lock:
             return [dict(id=v.notice,key=k,name=v.label,mid=self.bindings.get(k,''))
@@ -247,6 +253,10 @@ class Supervisor:
             if mid and self.current()!=mid:
                 self.bindings.pop(key,None);mid=None;life.phase='blocked'
             if mode=='off':life.phase='blocked';return
+            # Don't consume a new live edge while the previous WAV is draining.
+            if key in self.finishing:
+                if self.finishing[key]==self.current() and signal=='live':return
+                if self.finishing[key]!=self.current():self.finishing.pop(key)
             action=life.step(signal,now)
             if not action:return
             if action=='start':
@@ -270,7 +280,9 @@ class Supervisor:
             elif mid:
                 self.control(mid,action)
                 self.log(mid,action,{'suspend':'失去通话信号，暂停采集','resume':'通话恢复，继续同一份转写','finish':'已确认结束或重连超时，开始整理'}[action])
-                if action=='finish':self.bindings.pop(key,None)
+                if action=='finish':
+                    self.finishing[key]=mid
+                    self.bindings.pop(key,None)
     def probe_batch(self,procs,rules,generation,pool):
         # Do not serialize UI Automation timeouts across all open clients. A slow
         # app owns at most one future; discard results for retired HWNDs/rules.
@@ -313,6 +325,8 @@ class Supervisor:
             name=r.get('name') or APPS[k][0]
             p=(procs if k in APPS else custom).get(k)
             windows=p['windows'] if p else []
+            previous=self.call_handles.get(k,set())
+            gone=not windows or bool(previous and previous.isdisjoint(h for h,_,_ in windows))
             if k not in APPS:sig='live' if windows else 'running' if p else 'absent'
             elif not p:sig='absent'
             else:
@@ -329,14 +343,16 @@ class Supervisor:
                 elif sig in ('running','lobby') and self.states.get(k,{}).get('signal')=='live':
                     if any(h in self.call_handles.get(k,()) and ct.windll.user32.IsIconic(w.HWND(h)) for h,_,_ in windows):
                         sig='live'
-                else:self.call_handles.pop(k,None)
+                elif sig not in ('running','lobby','possible','reconnect','waiting'):self.call_handles.pop(k,None)
             with self.lock:
                 # A rule edit can race a slow window probe. Never apply a stale grant.
                 if generation!=self.generation:return
                 if mode=='auto' or k in self.bindings:
                     fresh,grace=self.config()
                     if fresh.get(k,{})!=r:continue
-                self.apply(k,name,mode,sig,time.monotonic(),grace,json.loads(r.get('options','{}')))
+                observed='closed' if gone and sig in ('running','lobby','possible') else sig
+                self.apply(k,name,mode,observed,time.monotonic(),grace,json.loads(r.get('options','{}')))
+                if self.lives[k].phase=='idle':self.call_handles.pop(k,None)
                 life=self.lives[k]
                 states[k]=dict(key=k,name=name,signal=sig,mode=mode,phase=life.phase,mid=self.bindings.get(k,''),custom=k not in APPS)
         with self.lock:

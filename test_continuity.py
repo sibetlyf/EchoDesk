@@ -77,6 +77,49 @@ class Continuity(unittest.TestCase):
         self.assertNotIn('url',choice['choices'][0])
         self.post(dict(watch='wemeet',selected='stale'),400)
         self.assertEqual(self.post(dict(watch='wemeet',selected=ids[0]))['id'],ids[0])
+    def test_same_number_after_stop_creates_one_fresh_record(self):
+        with app.db() as c:
+            old=assistant_tools.prepare(c,'旧会',self.url)
+            c.execute("update meetings set status='复核中',note='原稿' where id=?",(old,))
+        with patch.object(app.native,'launch',return_value=True) as launch:
+            fresh=self.post(dict(mid=old))['id']
+            self.assertNotEqual(fresh,old)
+            self.assertEqual(self.post(dict(mid=old))['id'],fresh)
+            self.assertEqual(self.post(self.join)['id'],fresh)
+            launch.assert_called_once()
+        with app.db() as c:
+            self.assertEqual(tuple(c.execute('select status,note from meetings where id=?',(old,)).fetchone()),('复核中','原稿'))
+            self.assertEqual([r['id'] for r in app.prepared_for(c,'wemeet')],[fresh])
+
+    def test_exit_then_fast_reentry(self):
+        self.active='first'
+        self.w.follow('wemeet','first')
+        def emit(signal):
+            self.w.apply('wemeet','腾讯会议','auto',signal,time.monotonic(),90,{'mic':1})
+        for signal in ('live','live','reconnect','absent','absent','live','live'):emit(signal)
+        self.assertEqual([r.args[1] for r in self.control.call_args_list],['suspend','finish'])
+        self.begin.assert_not_called()
+        self.active=None
+        emit('live');emit('live')
+        self.begin.assert_called_once()
+        self.assertEqual(self.w.bindings['wemeet'],'automatic')
+
+    def test_window_exit_with_lobby_and_minimized(self):
+        win=(41,'VideoMainWindow','腾讯会议')
+        home=(42,'Main','腾讯会议')
+        windows=[win,home]
+        self.active='manual'
+        self.w.follow('wemeet','manual')
+        with patch.object(callwatch,'desktop',return_value={'wemeet':{'windows':windows}}),patch.object(callwatch,'ui_probe',return_value='') as probe:
+            self.w.scan();self.w.scan()
+            probe.return_value='lobby'
+            with patch.object(callwatch.ct.windll.user32,'IsIconic',return_value=True):
+                self.w.scan();self.w.scan()
+                self.control.assert_not_called()
+            windows.remove(win)
+            self.w.scan();self.w.scan()
+            self.assertEqual([r.args[1] for r in self.control.call_args_list],['suspend','finish'])
+
     def test_manual_first_then_client(self):
         self.active='manual'
         self.w.follow('wemeet',self.active)

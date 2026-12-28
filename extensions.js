@@ -105,7 +105,7 @@ async function detect(){
  let x=cache=await api.json('watch')
  x.apps.sort((a,b)=>Number(b.signal!=='absent')-Number(a.signal!=='absent')||Number(b.installed)-Number(a.installed))
  api.popup('检测会议','<div class="row between"><p>默认先提醒，授权后才会录音。</p>'+b('从正在运行的软件添加','chooseApp','','primary')+b('刷新','detect')+'</div><div class="rulebox">'+x.apps.map(r=>'<div class="rule"><div class="fill11"><b>'+esc(r.name)+'</b><small>'+esc(r.custom?(r.signal==='live'?'应用窗口存在':r.signal==='running'?'仅后台驻留':'进程未运行'):((r.signal==='absent'&&r.installed?'已安装 · 未启动':stateMap[r.signal])+(r.exe?' · '+r.exe:'')))+' · '+({ask:'询问',off:'已关闭',auto:'已授权自动录音'}[r.mode])+'</small></div>'+
- (r.mid?b('返回会议','meeting',r.mid):['running','possible','live'].includes(r.signal)?b('开始记录','monitorRoom',r.key,'soft'):'')+b('触发规则','rule',r.key)+(r.custom?b('移除','delRule',r.key):'')+'</div>').join('')+'</div><div class="row"><label class="fill11">重连等待时间（秒）<input type="number" min="15" max="900" id="grace" value="'+x.grace+'"></label>'+b('保存等待时间','saveGrace')+'</div><small>暂时失联会暂停自动采集，重新连接后续写同一份转写。收到明确结束信号或超过等待时间后整理。手动暂停会保留。</small><p class="warn">'+esc(x.problem)+'</p><details><summary>最近触发记录</summary>'+x.events.map(v=>'<p>'+esc(v.at+' · '+v.detail)+'</p>').join('')+'</details>')
+ (r.mid?b('返回会议','meeting',r.mid):['running','possible','live'].includes(r.signal)?b('开始记录','monitorRoom',r.key,'soft'):'')+b('触发规则','rule',r.key)+(r.custom?b('移除','delRule',r.key):'')+'</div>').join('')+'</div><div class="row"><label class="fill11">重连等待时间（秒）<input type="number" min="15" max="900" id="grace" value="'+x.grace+'"></label>'+b('保存等待时间','saveGrace')+'</div><small>暂时断网时暂停采集，重连后续写。确认软件退出或会中窗口关闭后立即整理，同号重入新建记录。手动暂停会保留。</small><p class="warn">'+esc(x.problem)+'</p><details><summary>最近触发记录</summary>'+x.events.map(v=>'<p>'+esc(v.at+' · '+v.detail)+'</p>').join('')+'</details>')
 }
 let apps=[]
 function processRows(entries){
@@ -113,7 +113,7 @@ function processRows(entries){
 }
 async function pick(){
  apps=await api.json('running')
- api.popup('选择正在运行的软件','<p>按程序路径识别。选中后可选择提醒或自动记录，程序退出将触发重连等待。</p><input id="processFind" placeholder="输入程序名，如 Zoom、Wemeet…" aria-label="搜索运行中的软件"><div id="processList">'+processRows(apps)+'</div>'+b('刷新列表','chooseApp')+b('返回','detect'))
+ api.popup('选择正在运行的软件','<p>按程序路径识别。选中后可选择提醒或自动记录，程序退出或窗口关闭后自动结束，重新进入会新建记录。</p><input id="processFind" placeholder="输入程序名，如 Zoom、Wemeet…" aria-label="搜索运行中的软件"><div id="processList">'+processRows(apps)+'</div>'+b('刷新列表','chooseApp')+b('返回','detect'))
  $('processFind').focus()
 }
 async function rule(id){
@@ -121,7 +121,7 @@ async function rule(id){
  if(!r)throw Error('请重新选择应用')
  const devices=await api.json('devices').catch(()=>[])
  const custom=id.startsWith('exe-')
- api.popup('触发规则 · '+esc(r.name),'<form id="rule11">'+(r.path?'<small style="overflow-wrap:anywhere">'+esc(r.path)+'</small>':'')+'<p>'+(custom?'应用窗口存在时触发，仅后台驻留不触发。窗口消失后暂停采集，持续 10 秒自动结束。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+'<details><summary>录音设备 · 默认跟随系统</summary>'+api.devicesView(devices)+'</details><p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。默认跟随系统切换，手动指定的设备保持固定。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+(custom?b('重新选择','chooseApp'):'')+b('保存触发规则','saveRule',id,'primary'))
+ api.popup('触发规则 · '+esc(r.name),'<form id="rule11">'+(r.path?'<small style="overflow-wrap:anywhere">'+esc(r.path)+'</small>':'')+'<p>'+(custom?'应用窗口存在时触发，仅后台驻留不触发。窗口消失后暂停采集，连续两次确认即结束。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。退出或关闭会中窗口后自动结束，同号再入另建记录。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+'<details><summary>录音设备 · 默认跟随系统</summary>'+api.devicesView(devices)+'</details><p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。默认跟随系统切换，手动指定的设备保持固定。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+(custom?b('重新选择','chooseApp'):'')+b('保存触发规则','saveRule',id,'primary'))
  if(r.mode==='auto')for(const k of ['mic','system'])$('rule11').elements[k].value=''
  for(let [track,info] of Object.entries(r.tracks||{})){
   const dev=devices.find(d=>d.name===info.name&&d.loop===(track==='system'))

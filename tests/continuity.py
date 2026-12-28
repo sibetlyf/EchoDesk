@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             hidden=windows['wemeet']['windows']
             windows['wemeet']['windows']=[]
             app.watch.rescan.set()
-            eventually(lambda:app.current is None,18)
+            eventually(lambda:app.current is None,6)
             assert proc.poll() is None and app.watch.states['wemeet']['signal']=='running'
             print('PASS automatic stop with a resident process and no meeting window')
             with app.db() as c:
