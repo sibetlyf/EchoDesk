@@ -1,6 +1,7 @@
 """Offline meeting facts, retrieval and action candidates."""
 
 import re
+from digest import decision_state, FINAL_CLAUSE, DOUBT
 from difflib import SequenceMatcher
 
 TIME = re.compile(
@@ -18,12 +19,8 @@ ACTION = re.compile(
     + r")|\b(?:todo|action item|will|please)\b",
     re.I,
 )
-DECISION = re.compile(
-    r"决定|决议|确认|确定|达成一致|批准|定了|最终|敲定|结论|一致同意|决定采用|agreed|decided",
-    re.I,
-)
 ISSUE = re.compile(
-    r"风险|异常|故障|阻塞|延期|推迟|问题|缺少|待定|待确认|未定|不能|无法|取消|撤回|尚未|谁来|[？?]|risk|blocked",
+    r"风险|异常|故障|阻塞|延期|推迟|问题|缺少|待定|待确认|未定|不能|无法|取消|撤回|撤销|否决|作废|推翻|不再采用|尚未|谁来|[？?]|risk|blocked",
     re.I,
 )
 METRIC = re.compile(
@@ -38,6 +35,8 @@ def facts(text, speaker=""):
     # Split only independent assignments. Keep a conditional clause attached to its condition.
     if not re.search("如果|假如|除非|待批准|若是",text):
         text=re.sub(r"[，,](?=(?:请|由)?(?:[\u4e00-\u9fff]{2,4}|[A-Za-z]{2,15})(?:负责|跟进|来负责))","；",text)
+    if not DOUBT.search(text):
+        text=FINAL_CLAUSE.sub("；",text)
     for phrase in re.split(r"(?<=[。！？；;!?])|[\r\n]+", text):
         phrase = phrase.strip(" ，")
         if not phrase:
@@ -46,7 +45,7 @@ def facts(text, speaker=""):
         day, hour = TIME.search(deadline), CLOCK.search(deadline)
         due = " ".join(m.group().strip() for m in (day, hour) if m)
         blocked = re.search(
-            r"尚无|未达成|待定|没决定|还没有|未通过|是否|能否|可否|打算|拟议|可能|考虑中|了吗|吗[。！]?$|撤回|取消|不再|不用|暂无|暂缓|暂不|无法|不会|不要|不能|不负责|不需要|无需|尚未|还没|未完成|未决定|未确认|如果|假如|若是|待批准|已完成|已提交|已经(?!决定|确定|敲定|确认)|是否|建议|考虑|谁来|待确认|[？?]",
+            r"否决|提议|尚无|未达成|待定|没决定|还没有|未通过|是否|能否|可否|打算|拟议|可能|考虑中|了吗|吗[。！]?$|撤回|取消|不再|不用|暂无|暂缓|暂不|无法|不会|不要|不能|不负责|不需要|无需|尚未|还没|未完成|未决定|未确认|如果|假如|若是|待批准|已完成|已提交|已经(?!决定|确定|敲定|确认)|是否|建议|考虑|谁来|待确认|[？?]",
             phrase,
         )
         actionable = ACTION.search(phrase) or (due and re.search(VERB, phrase))
@@ -97,7 +96,7 @@ def facts(text, speaker=""):
             yield "待办", phrase, owner, due
         if ISSUE.search(phrase) or re.search(r"尚无|没决定|未通过|未达成|是否|能否|可否|吗[。！]?$",phrase):
             yield "风险与未决", phrase, "", ""
-        elif DECISION.search(phrase) and not blocked:
+        elif decision_state(phrase) == "confirmed" and not blocked:
             yield "决议", phrase, "", ""
         elif METRIC.search(phrase) or re.search(
             r"关键|重点|注意|核心|优先|结论|方案|目标|计划|数据|客户|需求|进度|里程碑",

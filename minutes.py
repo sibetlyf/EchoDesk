@@ -1,5 +1,6 @@
 """Cited local context and verifiable task fields, independent of LLM generation."""
 import re
+import digest
 from analysis_engine import terms
 
 def recall(c,mid,lines):
@@ -160,12 +161,19 @@ def assemble(c,mid,lines,cfg,draft,history):
     import focus_items
     actions=assignments(c,mid,cfg.get('recall',True))
     total_actions=len(actions)
-    tasks=focus_items.select(tasks)
+    ids={x['id']:x for x in lines}
+    all_ids=sorted(ids,key=lambda i:(ids[i]['start'],i))
+    index={v:k for k,v in enumerate(all_ids)}
+    texts=[ids[i]['text'] for i in all_ids]
+    _,stale=digest.timeline(texts)
+    # Respect explicit human overrides. Suppress obsolete auto-drafts before applying limits.
+    tasks=focus_items.select(t for t in tasks if t['ref'] in ids and (
+        t['kind']!='决议' or t['edited'] or t['state']=='已确认' or
+        (index[t['ref']] not in stale and digest.decision_state(t['text'])=='confirmed')))
     actions=focus_items.select(actions)
     def overflow():
         extra=total_actions-len(actions)
         return f'\n\n另有 {extra} 条行动项，可在工作台查看。' if extra else ''
-    ids={x['id']:x for x in lines}
     proposed=[int(x) for x in re.findall(r'\[(\d{1,12})\]',draft)]
     ordered=list(dict.fromkeys([x for x in proposed if x in ids]+[i['ref'] for i in tasks]+list(ids)))
     selected=set()
@@ -265,13 +273,8 @@ def assemble(c,mid,lines,cfg,draft,history):
             selected.update(i for r in actions for i in r['refs'] if i in ids)
             return (render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。')+overflow()
         else:
-            # Round-robin across the call prevents the first chunk from using
-            # every slot. Model-selected evidence still leads within each window.
-            all_ids=list(ids)
-            index={v:k for k,v in enumerate(all_ids)}
-            bins=[[] for _ in range(10)]
-            for i in ordered:bins[index[i]*10//max(1,len(index))].append(i)
-            highlights=[group[0] for group in bins if group] if len(ordered)>10 else ordered
+            votes=[index[i] for i in proposed if i in index]
+            highlights=[all_ids[i] for i in digest.highlights(texts,10,votes)]
             keep=highlights if re.search(r'重点|要点|内容|摘要|概述|议题|背景|讨论|总结',title) else [i for i in ordered if terms(title)&terms(ids[i]['text'])]
             layout=render(title,keep)
             if layout:return layout

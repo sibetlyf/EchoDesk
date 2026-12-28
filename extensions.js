@@ -2,7 +2,7 @@ import {renderCanvas,closeCanvas,markdown as viewMD} from './workspace.js'
 let api,trail=[],last='',returning=false,seen='',watchKey='',cache=null,clip='',requestId=0
 const $=id=>document.getElementById(id)
 const esc=x=>api.escapeText(x),b=(...x)=>api.button(...x)
-const names={hub:'首页',library:'会议库',calendar:'日程',notes:'私人笔记',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
+const names={hub:'首页',library:'会议库',calendar:'日程',video:'视频笔记',notes:'私人笔记',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
 const stateMap={lobby:'已返回会议首页',live:'会中信号',running:'运行中',absent:'未运行',possible:'疑似通话',reconnect:'正在重连',ended:'会议结束',waiting:'等候准入'}
 const opt=(v,t,current)=>'<option value="'+esc(v)+'" '+(current===v?'selected':'')+'>'+esc(t)+'</option>'
 function appearance(){

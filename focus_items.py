@@ -29,11 +29,14 @@ def risk_key(text):
 
 def put(c,mid,key,kind,text,owner,due):
     import radar
+    if kind=='决议':
+        from digest import decision_state
+        if decision_state(text)!='confirmed':return
     if kind=='待办' and (not owner or owner=='我') and re.search('我来|我负责|我会|我将',text):
         speaker=c.execute('select speaker from lines where id=?',(key,)).fetchone()[0]
         if speaker and not speaker.startswith('发言人 ') and speaker!='未识别':owner=speaker
     if kind=='风险与未决':
-        if not re.search('风险|异常|故障|阻塞|受阻|延期|推迟|问题|缺少|待定|待确认|未定|未通过|未达成|无法|取消|撤回|尚未|谁来|未解决|未决定|risk|blocked',text,re.I):
+        if not re.search('风险|异常|故障|阻塞|受阻|延期|推迟|问题|缺少|待定|待确认|未定|未通过|未达成|无法|取消|撤回|撤销|否决|作废|推翻|不再采用|尚未|谁来|未解决|未决定|risk|blocked',text,re.I):
             return
         if re.search('没有问题|没问题|没有风险|无风险|不存在风险',text):return
         resolved=RESOLVED.fullmatch(text.strip())
@@ -60,6 +63,13 @@ def put(c,mid,key,kind,text,owner,due):
         if r['owner']!=owner or identity(kind,r['text'],owner)!=token:continue
         if kind=='待办' and not owner and r['speaker']!=r['current_speaker']:continue
         if kind=='风险与未决' and r['state']=='已完成':continue
+        if kind=='决议' and not r['edited'] and r['state']=='待核对':
+            # The same words can ratify a proposal again after a reversal.
+            from digest import timeline
+            middle=c.execute("""select l.text from lines l join lines a on a.id=? join lines b on b.id=?
+                where l.m=? and (l.start,l.id)>(a.start,a.id) and (l.start,l.id)<(b.start,b.id)
+                order by l.start,l.id""",(r['line'],key,mid))
+            if 0 in timeline([r['text']]+[line[0] for line in middle])[1]:continue
         if due!=r['due'] and (r['state']!='待核对' or r['edited'] or (due and r['due'])):continue
         if due and not r['due'] and not r['edited'] and r['state']=='待核对' and not r['evidence']:
             c.execute('update items set due=?,evidence=? where id=?',(due,key,r['id']))
@@ -85,8 +95,20 @@ def select(rows):
         if r['kind']=='关键信息' and r['state']=='待核对' and not r.get('edited') and (name:=metric(r['text'])):
             key=(r.get('m'),name)
             newest[key]=max(newest.get(key,(-1,-1)),(r.get('start',0),r['id']))
+    from digest import timeline
+    by_meeting={}
+    for row in rows:
+        r=dict(row)
+        if r['kind'] in ('决议','风险与未决'):
+            by_meeting.setdefault(r.get('m'),[]).append(r)
+    withdrawn=set()
+    for group in by_meeting.values():
+        group.sort(key=lambda r:(r.get('start',0),r['id']))
+        _,stale=timeline([r['text'] for r in group])
+        withdrawn.update(group[i]['id'] for i in stale)
     result=[]
     for r in ranked(rows):
+        if r['id'] in withdrawn and r['state']=='待核对' and not r.get('edited'):continue
         kind=r['kind']
         if r['state']=='已忽略' or (kind=='风险与未决' and r['state']=='已完成'):continue
         if kind=='关键信息' and r['state']=='待核对' and not r.get('edited') and (name:=metric(r['text'])):

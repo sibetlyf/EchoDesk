@@ -298,11 +298,20 @@ function showPane(name){
  document.querySelectorAll('[data-pane]').forEach(x=>x.hidden=x.dataset.pane!==pane)
  document.querySelectorAll('[data-action=pane]').forEach(x=>x.classList.toggle('selected',x.dataset.id===pane))
 }
+function noteConnections(note){
+ if(!note)return ''
+ const links=state.notes.filter(n=>n.id!==note.id&&(note.body.includes('[['+n.title+']]')||(note.title&&n.body.includes('[['+note.title+']]'))))
+ const tags=[...new Set(note.body.match(/(?:^|\s)#[\p{L}\p{N}_-]+/gu)?.map(x=>x.trim()))]
+ const videos=[...new Set(Array.from(note.body.matchAll(/回声来源 · ([a-f0-9]{32}|demo)\b/g),m=>m[1]))]
+ return videos.map((key,i)=>button('回到视频 '+(i+1),'sourceVideo',key,'link')).join('')+
+ tags.map(t=>button(t,'noteTag',t,'link')).join('')+
+ links.map(n=>button('关联 · '+n.title,'openNote',n.id,'link')).join('')
+}
 function notePage(){
  const note=editingNote
- return heading('笔记','私人笔记 · 本机存储',button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
+ return heading('笔记','私人笔记 · 本机存储',button('视频摘录','video','','soft')+button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
  '<div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
- (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('预览与导出','showOffice')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small>':empty('选择或新建一条笔记'))+'</section></div>'
+ (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
 }
 let noteRange12=null
 function noteList(q){
@@ -320,6 +329,7 @@ async function saveNote(){
  dirty=false
  state.notes=[saved,...state.notes.filter(x=>x.id!==saved.id)]
  $('noteList').innerHTML=noteList('')
+ $('noteConnections').innerHTML=noteConnections(saved)
  $('saved').textContent='已保存 · '+saved.updated
 }
 function settingsPage(){
@@ -450,7 +460,7 @@ async function roomAction(action,id){
  if(result.hasLink)notify(result.opened?'已请求打开会议链接，请在客户端确认加入':'无法打开邀请，请检查默认浏览器')
 }
 async function extra(action,id){
- if(['hub','notes','settings'].includes(action)){
+ if(['hub','notes','video','settings'].includes(action)){
   if(action==='notes'&&!editingNote)editingNote=state.notes[0]||{title:'',body:''}
   return go(action)
  }
@@ -596,9 +606,9 @@ function render(){
  toolbar(page,current(),state);
  document.body.dataset.page=page
  clearAgenda()
- $('legacy').innerHTML=page==='board'?board():['library','hub'].includes(page)?'':page==='settings'?settingsPage():page==='notes'?notePage():
+ $('legacy').innerHTML=page==='board'?board():['library','hub','video'].includes(page)?'':page==='settings'?settingsPage():page==='notes'?notePage():
  page==='calendar'?calendarPage():page==='voice'?voicePage():page==='search'?heading('跨会检索','根据关键词查找本机会议原文')+searchBox():meeting()
- pageView(page,state)
+ pageView(page,state,json,async saved=>{state.notes=[saved,...state.notes.filter(n=>n.id!==saved.id)];await act('openNote',String(saved.id))})
  if(page==='meeting'&&current())updateMeeting()
  onPage()
  afterPage(page,current(),state,markdown)
@@ -885,6 +895,22 @@ async function harnessView(op='view',id,extra={}){
 }
 
 async function act(action,id,b){
+ if(action==='noteTag'){$('noteFilter').value=id;$('noteList').innerHTML=noteList(id);return}
+ if(action==='sourceVideo'){
+  if(id!=='demo'&&!(await json('video',{action:'list'})).some(x=>x.id===id))return notify('视频已移除，摘录仍保存在笔记中')
+  sessionStorage.echoReading=id;return go('video')
+ }
+ if(action==='versions'){
+  await saveNote()
+  const rows=editingNote?.id?await json('notes/'+editingNote.id+'/history'):[]
+  popup('版本历史',rows.map(n=>'<details><summary>'+escapeText(n.updated+' · '+n.title)+'</summary><pre style="white-space:pre-wrap">'+escapeText(n.body)+'</pre>'+button('恢复为新副本','copyVersion',n.version)+'</details>').join('')||'暂无历史版本。修改后保留最近十版。')
+  dialog.historyRows=rows;return
+ }
+ if(action==='copyVersion'){
+  const n=dialog.historyRows.find(x=>x.version===Number(id))
+  const saved=await json('notes',{title:n.title+' · 恢复',body:n.body})
+  state.notes.unshift(saved);dialog.close();return act('openNote',String(saved.id))
+ }
  if(action==='agentFlow'||action==='agentRunView')return harnessView('view',id||undefined)
  if(action==='agentStart'||action==='agentQuick')return harnessView('start',undefined,{goal:id||$('agentGoal').value})
  if(action==='agentApprove'){

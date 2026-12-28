@@ -22,7 +22,9 @@ function mount(id,ui){
 }
 import {Home,Markdown} from './Desk'
 import {PanelLeft,House,NotebookText,ClipboardList,Workflow,SunMoon} from 'lucide-react'
-const nav=[['hub','首页',House],['library','会议库',BookOpen],['notes','私人笔记',NotebookPen],['knowledge12','知识库',BookOpen],['board','工作台',LayoutGrid],['voice','语音与声纹',Mic],['agentCenter','会议 Agent',Workflow],['detect','会议检测',AudioLines],['search','跨会检索',Search],['settings','设置',Settings2]]
+import VideoNotes from './VideoNotes'
+let videoApi,openSaved
+const nav=[['hub','首页',House],['library','会议库',BookOpen],['notes','私人笔记',NotebookPen],['video','视频笔记',Video],['knowledge12','知识库',BookOpen],['board','工作台',LayoutGrid],['voice','语音与声纹',Mic],['agentCenter','会议 Agent',Workflow],['detect','会议检测',AudioLines],['search','跨会检索',Search],['settings','设置',Settings2]]
 export function navigation(page){
  mount('navigation',<><div className="logo"><em><AudioLines/></em><b>回声</b><button aria-label="收起或展开左栏" data-action="rail"><PanelLeft size={16}/></button></div>{nav.map(([key,name,Icon])=><button key={key} aria-label={name} title={name} data-action={key} aria-current={(page==='meeting'?'hub':page)===key?'page':undefined}><Icon size={17}/><span>{name}</span></button>)}<button data-action="appearance" title="外观与字体"><SunMoon size={17}/><span>外观与字体</span></button></>)
 }
@@ -48,13 +50,14 @@ function Calendar({calendar,jump}){
 }
 let calendar, lastJump, pageName, snapshotState
 function renderPage(){
- const ui=pageName==='hub'?<Home state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
+ const ui=pageName==='video'?<VideoNotes state={snapshotState} api={videoApi} openSaved={openSaved}/>:pageName==='hub'?<Home state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
  mount('reactPage',ui)
  document.getElementById('reactPage').hidden=!ui
  document.getElementById('legacy').hidden=!!ui
  if(pageName==='calendar'&&calendar)mount('events',<Calendar calendar={calendar} jump={lastJump}/>)
 }
-export function pageView(page,state){
+export function pageView(page,state,api,open){
+ videoApi=api;openSaved=open
  if(page!=='calendar')lastJump=undefined
  pageName=page;snapshotState=state;navigation(page);renderPage()
 }

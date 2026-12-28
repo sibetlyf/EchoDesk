@@ -1,0 +1,56 @@
+from upgrade_local import run,root
+from playwright.sync_api import sync_playwright,expect
+import tempfile,sys
+
+with tempfile.TemporaryDirectory() as data,run(sys.argv[1] if len(sys.argv)>1 and sys.argv[1]!='--public' else '',data,root/'models') as api,sync_playwright() as pw:
+    b=pw.chromium.launch(channel='msedge',headless=True,args=['--mute-audio'])
+    p=b.new_page(viewport={'width':1340,'height':930})
+    p.set_default_timeout(6000)
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.goto(api.base)
+    p.get_by_text('跳过引导',exact=True).first.click()
+    nav=p.locator('#navigation [data-action=video]')
+    nav.click()
+    v=p.locator('.videoNotes')
+    def click(text):v.get_by_text(text,exact=True).first.click()
+    expect(v.locator('video')).to_be_visible()
+    p.screenshot(path=root/'test-output/video-review.png')
+    click('00:15')
+    expect(v.locator('#cue-3')).to_have_class('vpoint vactive')
+    assert v.locator('video').evaluate('el=>Math.abs(el.currentTime-15)<.2')
+    click('导入视频')
+    v.get_by_placeholder('标题（可选）').fill('春季方案')
+    v.locator('dialog textarea').fill('WEBVTT\n\n00:01.000 --> 00:05.000\n<v 林>我们决定先试用。\n\n00:06.000 --> 00:10.000\n<v 陈>下周复盘。')
+    click('整理字幕')
+    expect(v.locator('h1')).to_have_text('春季方案')
+    p.keyboard.press('/')
+    v.get_by_placeholder('检索当前视频',exact=False).fill('复盘')
+    v.locator('.vpoint input').first.check()
+    v.locator('.vside textarea').fill('记得回访')
+    click('保存并打开')
+    expect(p.locator('#noteTitle')).to_have_value('春季方案')
+    assert '记得回访' in api('state')['notes'][0]['body']
+    p.locator('#note').fill('第二版 #交付 [[讨论]]')
+    p.locator('[data-action=saveNote]').first.click()
+    p.locator('[data-action=versions]').click()
+
+    p.locator('dialog[open] details summary').first.click()
+    p.locator('[data-action=copyVersion]').first.click()
+    expect(p.locator('#noteTitle')).to_have_value('春季方案 · 恢复')
+    p.locator('[data-action=sourceVideo]').first.click()
+    expect(v.locator('h1')).to_have_text('春季方案')
+    click('导入视频')
+    v.locator('dialog input[type=file]').first.set_input_files(root.parent/'meeting-ref/openasr/fixtures/zh_sample.wav')
+    click('本地转写')
+    expect(v.locator('h1')).to_have_text('zh_sample.wav',timeout=45000)
+    print('ASR',v.locator('.vpoint').first.inner_text()[:80])
+    if '--public' in sys.argv:
+        click('导入视频')
+        click('试用公开样本')
+        click('获取公开字幕')
+        expect(v.locator('h1')).to_contain_text('Video Captions',timeout=35000)
+        print('PASS public WAI captions')
+    assert not errors,errors
+    b.close()
+    print('PASS video playback, import, selection, note, persistence, ASR')

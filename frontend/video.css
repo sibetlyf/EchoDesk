@@ -1,0 +1,42 @@
+.videoNotes{max-width:1440px;margin:auto;overflow-wrap:anywhere}
+.videoNotes :is(button,summary,h3,a,.vbar){display:flex;align-items:center;gap:8px}
+.videoNotes :is(summary,button,.vfile){cursor:pointer;transition:background .16s,color .16s}
+.videoNotes :is(button,select,input,textarea,.vfile){font:inherit;color:inherit;padding:8px 11px;border:1px solid var(--stroke);border-radius:9px;background:var(--panel);min-width:0}
+.videoNotes :is(input:not([type=checkbox]),select,textarea,.vfile){width:100%;display:block;margin:7px 0}
+.videoNotes textarea{resize:vertical;min-height:65px}
+.videoNotes .vfile{position:relative;text-align:center;border-style:dashed;color:var(--ac)}
+.videoNotes .vfile input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.videoNotes .vfile:focus-within{outline:2px solid var(--ac)}
+.videoNotes button:hover,.videoNotes summary:hover{background:var(--hover)}
+.videoNotes button:disabled{opacity:.55}
+.videoNotes :is(small,p){color:var(--mut);font-weight:400}
+.videoNotes h1{font-size:1.62em;margin:4px 0 22px;line-height:1.45}
+.videoNotes h3{font-size:1.06em;margin:18px 0 10px}
+.videoNotes h3:first-child{margin-top:0}
+.videoNotes h3 small{margin-left:auto;font-size:.77em}
+.videoNotes .vbar{flex-wrap:wrap;margin:8px 0;font-size:.94em}
+.videoNotes>.vbar{padding-bottom:16px;border-bottom:1px solid var(--stroke);margin:0 0 24px}
+.videoNotes .vbar select{max-width:255px;margin:0;flex:1}
+.videoNotes .vbar>*:first-child:not(svg),.videoNotes .vbar strong{margin-right:auto}
+.videoNotes .vcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(305px,32%);gap:24px}
+.videoNotes .vside{min-width:0;position:sticky;top:12px;max-height:calc(100vh - 30px);overflow:auto;align-self:start;scrollbar-width:thin}
+.videoNotes video{display:block;width:100%;background:#09090a;aspect-ratio:16/9;border-radius:14px;margin-bottom:14px}
+.videoNotes .vtabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.videoNotes .vtabs button{justify-content:center;padding:13px 3px;font-weight:600}
+.videoNotes .vtabs button[aria-pressed=true]{background:linear-gradient(115deg,#8643d7,#6344cd);color:white;border-color:transparent}
+.videoNotes button[aria-pressed=true] small{color:white}
+.videoNotes .vpanel{background:var(--panel);border:1px solid var(--stroke);border-radius:14px;padding:18px;margin-bottom:14px}
+.videoNotes .vpoint{display:flex;align-items:baseline;gap:10px;padding:12px 5px;border-bottom:1px solid var(--stroke);line-height:1.85;scroll-margin:80px}
+.videoNotes .vpoint button{font-size:.86em;font-variant-numeric:tabular-nums;background:var(--tint);padding:3px 7px;border:0;color:var(--ac)}
+.videoNotes input[type=checkbox]{flex:none;width:15px;height:15px;accent-color:#9551e5}
+.videoNotes details{padding:8px 0;border-top:1px solid var(--stroke)}
+.videoNotes details[open] summary svg{transform:rotate(90deg)}
+.videoNotes summary{padding:7px 0;font-weight:600}
+.videoNotes summary svg{flex:none;transition:transform .18s}
+.videoNotes .vchap{max-height:190px;overflow:auto;scrollbar-width:thin}
+.videoNotes .vchap button{justify-content:space-between;width:100%;border:none;color:var(--sub);font-size:.92em;font-variant-numeric:tabular-nums}
+.videoNotes .vchap span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.videoNotes .vactive,.videoNotes button.vactive{background:var(--tint);color:var(--ac)}
+.videoNotes .vmsg{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--tint);padding:12px 22px;border-radius:12px;z-index:8}
+.videoNotes dialog{max-width:min(92vw,550px)}
+@media(max-width:1030px){.videoNotes .vcols{grid-template-columns:1fr}.videoNotes .vside{position:static;max-height:none}.videoNotes .vtabs small{display:none}}

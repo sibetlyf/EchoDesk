@@ -1,4 +1,4 @@
-#define AppVersion "1.16.1"
+#define AppVersion "1.17.0"
 [Setup]
 AppId=EchoDesk-x64
 AppName=回声 EchoDesk
