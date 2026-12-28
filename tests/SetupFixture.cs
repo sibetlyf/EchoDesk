@@ -3,6 +3,8 @@ using System;
 using System.IO;
 using System.Reflection;
 using Microsoft.Win32;
+using System.Windows.Forms;
+using System.Linq;
 
 class SetupFixture {
  const BindingFlags Flags=BindingFlags.Static|BindingFlags.NonPublic;
@@ -18,6 +20,7 @@ class SetupFixture {
   Guid guid;
   if(!Guid.TryParseExact(id,"N",out guid))return 2;
   string home=Path.Combine(root,"Programs","EchoDesk-x64");
+  if(args.Length>3)home=args[3];
   string reg=@"Software\EchoDeskFixture-"+id;
   string desktop=Path.Combine(root,"Desktop"),menu=Path.Combine(root,"Menu");
   string cmd=args[0];
@@ -27,8 +30,38 @@ class SetupFixture {
   Set("Reg",reg);Set("Base",home);Set("Links",new string[]{desktop,menu});
   if(cmd!="remove")Set("Archive",args.Length>2?args[2]:pkg);
   try{
+   if(cmd=="install"||cmd=="remove"){
+    string saved=(string)Invoke("RegisteredPath");
+    if(saved.Length>0){
+     if(saved!=home)throw new Exception("Unexpected registered path");
+     Set("Base",saved);
+    }
+   }
    switch(cmd){
-    case "register":Invoke("Register","1.8.0");Invoke("Shortcut",true);break;
+    case "validate":Invoke("Destination",args[2]);break;
+    case "form":
+     Set("Archive",pkg);
+     Set("Base",Path.Combine(root,"Programs","EchoDesk-x64"));
+     bool clicked=false,done=false;
+     var timer=new Timer{Interval=120};
+     timer.Tick+=(sender,e)=>{
+      if(Application.OpenForms.Count==0)return;
+      var f=Application.OpenForms[0];
+      var path=f.Controls.OfType<TextBox>().Single();
+      var buttons=f.Controls.OfType<Button>().ToArray();
+      if(!clicked){
+       if(path.ReadOnly||!buttons[0].Enabled||buttons[1].Text!="开始安装")throw new Exception("Cannot choose destination");
+       path.Text=home;
+       clicked=true;buttons[1].PerformClick();
+      }else if(buttons[1].Text=="打开回声"){
+       done=path.ReadOnly&&path.Text==home&&!buttons[0].Enabled;
+       timer.Stop();f.Close();
+      }
+     };
+     timer.Start();Invoke("Main",new object[]{new string[0]});
+     if(!done)throw new Exception("Form install failed");
+     break;
+    case "register":Invoke("Register","1.9.0");Invoke("Shortcut",true);break;
     case "install":Console.WriteLine(Invoke("Install",new object[]{null}));break;
     case "recover":Console.WriteLine(Invoke("Recover"));break;
     case "remove":Console.WriteLine(Invoke("Remove"));break;
