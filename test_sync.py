@@ -44,6 +44,28 @@ class Sync(unittest.TestCase):
             c.execute("delete from lines where id=?",(late,))
         self.assertEqual(len(self.state(full['cursor'])['lines']),1)
 
+    def test_workspace_to_harness(self):
+        import vault,harness_tools
+        from pathlib import Path
+        base=Path(app.DATA)/'workspace'
+        q='北斗增压阀验收条件'
+        with app.db() as c:
+            nid=c.execute("insert into notes(title,body) values('视频摘录','北斗增压阀验收条件为气密性达标。')").lastrowid
+            self.assertFalse(harness_tools.knowledge(c,'m',q))
+            briefcase.share(c,nid,True)
+            self.assertEqual(harness_tools.knowledge(c,'m',q)[0]['note'],nid)
+        vault.reconcile(app.db,base/'Markdown')
+        path=next((base/'Markdown').glob('视频摘录*.md'))
+        path.write_text('北斗增压阀验收条件调整为双重密封。',encoding='utf8')
+        pending=vault.reconcile(app.db,base/'Markdown',True)
+        vault.reconcile(app.db,base/'Markdown',True,dict(pending[0],choice='disk'))
+        with app.db() as c:
+            hit=harness_tools.knowledge(c,'m',q)[0]
+            self.assertIn('双重密封',hit['text'])
+            self.assertEqual(hit['version'],2)
+            briefcase.share(c,nid,False)
+            self.assertFalse(harness_tools.knowledge(c,'m',q))
+
     def test_source_lifecycle(self):
         q='上次文档提到的北斗增压阀验收条件是什么？'
         body='星河工程交付清单\n'*530+'北斗增压阀验收条件为气密性达标。'

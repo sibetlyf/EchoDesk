@@ -31,3 +31,10 @@ Silero VAD 6.2.3 · Copyright (c) 2020-present Silero Team · MIT · Silero-VAD-
 - [video-to-note](https://github.com/like-attract/video-to-note) c39a530 的 MIT 方法保留在 video_import/reference.py，随附 video-to-note-LICENSE.txt。
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) 2026.12.12 用于媒体解析和网页数据处理，随附 yt-dlp-LICENSE.txt。
 - [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 0.8.2 使用 BSD 2-Clause，随附 imageio-ffmpeg-LICENSE.txt。独立 FFmpeg 可执行文件 9.0.2 自报 GPL v3 或更新版本，随附 FFmpeg-LICENSE.txt。[FFmpeg 源码](https://ffmpeg.org/download.html) 与 [二进制获取脚本](https://github.com/imageio/imageio-ffmpeg/blob/main/tools/download_ffmpeg.py)。本包供本机评估，外部分发前需核对对应构建源码与许可证交付。
+
+
+## NoteGen 与笔记编辑器
+
+直接复用 [NoteGen 0.43.0 源码](https://github.com/codexu/note-gen/tree/3f041d6c273bca2bddabd81ff329d4ed65dcdfb1)，版权属于 NoteGen 贡献者。原 src/lib 下的 editor-statistics、markdown-to-plain-text、lexical-tokenizer、bm25、record-display-preferences 及 wiki/citations 六个 TypeScript 文件置于 frontend/notegen，保留上游 GPLv3 许可，全文见安装目录 _internal/NoteGen-LICENSE.txt。对应构建源码和脚本随私有仓库 sibetlyf/EchoDesk 的 v1.19.0 标签向此次接收者提供。对外再分发前须处理组合程序的许可兼容性、完整对应源码及接收者权利，不能将本版视为已取得闭源商业分发授权。
+
+编辑与阅读使用 Tiptap、Markdown-it、KaTeX、fflate。许可文本见 Notebook-LICENSE.txt。Git 由用户单独安装。

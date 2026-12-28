@@ -130,3 +130,9 @@ export function renderCanvas(d,send){
  }
  mount('composition',<article className="a2ui-container"><MarkdownComponentContext.Provider value={Literal}><A2uiSurface surface={surface}/></MarkdownComponentContext.Provider></article>)
 }
+
+import {Notebook} from './Notebook'
+export function notebookView(ctx){
+ if(roots.has('nbHost')){roots.get('nbHost').unmount();roots.delete('nbHost');elements.delete('nbHost')}
+ if(ctx)mount('nbHost',<Notebook ctx={ctx}/>)
+}

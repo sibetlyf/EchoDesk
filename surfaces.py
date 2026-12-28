@@ -210,7 +210,8 @@ def collect(c,mid,form,values):
             raise ValueError('原笔记已编辑、共享或删除。请复制填写内容，在私人笔记中核对。')
         if original['body']==text:return '已保存至私人笔记'
         version=form['saved']+1
-        c.execute("update notes set body=?,version=?,updated=datetime('now','localtime') where id=?",(text,version,nid))
+        import vault
+        vault.write_note(c,original,text)
         msg='已更新同一份私人笔记'
     c.execute('update canvas_forms set nid=?,saved=? where sid=?',(nid,version,form['sid']))
     c.execute('insert into ops(mid,kind,summary) values(?,?,?)',(mid,'画布操作',msg))

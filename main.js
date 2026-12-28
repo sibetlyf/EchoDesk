@@ -1,5 +1,5 @@
 import {extension,toolbar,extras,pulse,afterPage,replyCard} from './extensions.js'
-import {markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,meetingHeader,partialView} from './workspace.js'
+import {notebookView,markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,meetingHeader,partialView} from './workspace.js'
 const platforms=['腾讯会议','移动会议','飞书会议','钉钉会议'].map((name,i)=>({name,id:['wemeet','cloudvideo','feishu','dingtalk'][i]}))
 let agendaTarget
 function validateMeetingCode(input){
@@ -324,15 +324,16 @@ function noteConnections(note){
    cues.push(button(match[1],'cue18',key+'|'+seconds,'link'))
   }
  }
- return cues.join('')+videos.map((key,i)=>button('回到视频 '+(i+1),'sourceVideo',key,'link')).join('')+
+ const meetingLinks=state.meetings.filter(m=>m.id===note.meeting||note.body.includes('回声会议 · '+m.id)).map(m=>button('会议 · '+m.title,'meeting',m.id,'link')).join('')
+ return meetingLinks+cues.join('')+videos.map((key,i)=>button('回到视频 '+(i+1),'sourceVideo',key,'link')).join('')+
  tags.map(t=>button(t,'noteTag',t,'link')).join('')+
  links.map(n=>button('关联 · '+n.title,'openNote',n.id,'link')).join('')
 }
 function notePage(){
  const note=editingNote
  return heading('笔记','私人笔记 · 本机存储',button('视频摘录','video','','soft')+button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
- '<div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
- (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('笔记导图','noteMap18')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
+ '<div id="nbHost"></div><div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
+ (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><div id="nbTools" class="nb"></div><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('笔记导图','noteMap18')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
 }
 let noteRange12=null
 function noteList(q){
@@ -341,13 +342,22 @@ function noteList(q){
  return list.map(n=>'<button class="noteCard18 '+(editingNote?.id===n.id?'selected':'')+'" data-action="openNote" data-id="'+Number(n.id)+'"><small>'+(n.meeting?'会议':n.body.includes('回声来源 · ')?'视频摘录':'笔记')+'　'+escapeText(n.updated.slice(5,16))+'</small><strong>'+escapeText(n.title)+'</strong><span>'+escapeText(n.body.replace(/[#*]/g,'').trim().slice(0,84))+'</span></button>').join('')+
  attached.map(m=>button('会议笔记 · '+m.title,'privateNote',m.id)).join('')
 }
+let noteSaving=null,autoNoteTimer
 async function saveNote(){
+ clearTimeout(autoNoteTimer)
+ if(noteSaving){await noteSaving;if(dirty)return saveNote();return}
+ noteSaving=saveSnapshot()
+ try{await noteSaving}finally{noteSaving=null}
+}
+async function saveSnapshot(){
  if(!$('editor')||!dirty)return
  const form=$('editor')
  const note={...editingNote,...Object.fromEntries(new FormData(form))}
  const saved=await json('notes',note)
+ if(!form.isConnected)return
  editingNote=saved
- dirty=false
+ dirty=['body','meeting','title'].some(k=>form.elements[k].value!==note[k])
+ $('note').dispatchEvent(new Event('saved'))
  state.notes=[saved,...state.notes.filter(x=>x.id!==saved.id)]
  $('noteList').innerHTML=noteList('')
  $('noteConnections').innerHTML=noteConnections(saved)
@@ -439,7 +449,7 @@ function roomPanel(){
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
  '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('纪要导图','meetingMap18')+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
  '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
- '<div class="row" data-pane="private">'+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
+ '<div class="row" data-pane="private">'+button('摘入收件箱','capture19',mid,'soft')+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
 }
 function threadView(){
  return state.messages.map(t=>'<article><strong>'+escapeText(t.question)+'</strong><p>'+escapeText(t.answer)+'</p><div class="row">'+t.refs.split(',').filter(Boolean).map(i=>button('['+i+']','locate',i,'link')).join('')+'</div></article>').join('')
@@ -568,11 +578,12 @@ async function extra(action,id){
   await saveNote()
   editingNote=action==='openNote'?state.notes.find(n=>n.id===Number(id)):action==='reportNote'?{title:current().title+' · 纪要',body:state.reports.find(r=>r.mid===mid).body,meeting:mid}:{title:'',body:'',meeting:id}
   dirty=false
-  await go('notes')
+  if(page==='notes'){dialog.close();render()}else await go('notes')
   if(action==='reportNote'){dirty=true;await saveNote()}
   $('noteTitle')?.focus()
  }
- if(action==='removeNote'&&confirm('删除这条笔记？')){
+ if(action==='removeNote'&&confirm('移入笔记回收站？')){
+  await saveNote()
   await json('notes',{...editingNote,delete:true})
   editingNote={title:'',body:''};dirty=false;await refresh()
  }
@@ -624,6 +635,7 @@ async function extra(action,id){
 }
  
 function render(){
+ notebookView(null)
  toolbar(page,current(),state);
  document.body.dataset.page=page
  clearAgenda()
@@ -631,6 +643,13 @@ function render(){
  page==='calendar'?calendarPage():page==='voice'?voicePage():page==='search'?heading('跨会检索','根据关键词查找本机会议原文')+searchBox():meeting()
  pageView(page,state,json,async saved=>{state.notes=[saved,...state.notes.filter(n=>n.id!==saved.id)];await act('openNote',String(saved.id))})
  if(page==='meeting'&&current())updateMeeting()
+ if(page==='notes'){
+  if(editingNote?.id)sessionStorage.noteTabs=JSON.stringify([editingNote.id,...JSON.parse(sessionStorage.noteTabs||'[]').filter(id=>id!==editingNote.id)].slice(0,6))
+  notebookView({api,json,read:()=>state,save:saveNote,act,notify,current:()=>editingNote,
+   open:async n=>{state.notes=[n,...state.notes.filter(v=>v.id!==n.id)];await act('openNote',String(n.id))},
+   refresh:async id=>{await saveNote();await refresh(false);editingNote=state.notes.find(n=>n.id===(id||editingNote?.id))||state.notes[0]||{title:'',body:''};dirty=false;render()}
+  })
+ }
  onPage()
  afterPage(page,current(),state,markdown)
 }
@@ -916,6 +935,16 @@ async function harnessView(op='view',id,extra={}){
 }
 
 async function act(action,id,b){
+ if(action==='capture19'){
+  if(page==='meeting'){
+   const line=state.lines.at(-1),privateText=$('note')?.value.trim()
+   const body=privateText||line?.text
+   if(!body)throw Error('请先写下笔记或等候发言')
+   await json('workspace',{action:'capture',kind:'会议',body:body+'\n\n回声会议 · '+mid,tag:current().title})
+   notify('已摘入笔记收件箱，会议继续记录')
+  }
+  return
+ }
  if(action==='noteTag'){$('noteFilter').value=id;$('noteList').innerHTML=noteList(id);return}
  if(action==='noteMap18')return outline18($('noteTitle').value,$('note').value)
  if(action==='meetingMap18')return outline18(current().title,state.reports.find(r=>r.mid===mid)?.body||'')
@@ -1159,7 +1188,10 @@ document.addEventListener('change',e=>{
   f.audioToken.value='';f.audioConsent.checked=f.cloudDictation.checked=f.cloudReview.checked=false
   $('audioResult').textContent=''
  }
- if(e.target.closest('#editor'))dirty=true
+ if(e.target.matches('#editor [name]')){
+  dirty=true;clearTimeout(autoNoteTimer)
+  autoNoteTimer=setTimeout(()=>saveNote().catch(e=>notify(e.message)),1800)
+ }
  if(e.target.id==='mode')for(const key of ['live','file','text'])$(key).hidden=e.target.value!==key
  if(e.target.type==='file'){
   voiceFile=null
@@ -1167,7 +1199,10 @@ document.addEventListener('change',e=>{
  }
 })
 document.addEventListener('input',e=>{
- if(e.target.closest('#editor'))dirty=true
+ if(e.target.matches('#editor [name]')){
+  dirty=true;clearTimeout(autoNoteTimer)
+  autoNoteTimer=setTimeout(()=>saveNote().catch(e=>notify(e.message)),1800)
+ }
  if(e.target.id==='note'&&page==='meeting')noteDraft=e.target.value
  if(e.target.id==='manual')roomDraft=e.target.value
  if(e.target.id==='askText')askDraft=e.target.value

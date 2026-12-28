@@ -1,0 +1,36 @@
+.nb{--violet:#9866ec;--nb-line:color-mix(in srgb,currentColor 14%,transparent)}
+.nbBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nbBar input:not([type=checkbox]),.nbBar select,.nbBar label{flex:1;min-width:96px;width:auto;max-width:100%}
+.nbTop{padding:9px 0 13px;border-bottom:1px solid var(--nb-line);margin-bottom:14px}
+.nbBar button,.nbTabs button{display:inline-flex;align-items:center;gap:6px;font-size:13px;min-height:32px;padding:6px 10px;border-radius:8px}
+.nb button[aria-pressed=true]{background:#9257eb28;box-shadow:inset 0 0 0 1px #9764ed69}
+.nbModes{margin:12px 0}.nbModes small{margin-left:auto}
+.nbTabs{margin-bottom:16px}.nbTabs button{font-size:12px}
+.nbDialog{width:min(880px,94vw);max-width:94vw;max-height:86dvh;overflow:auto;overscroll-behavior:contain;padding:22px;border-radius:18px}
+.nbDialog h2{margin:0 auto 0 0}.nbDialog .nbBar{margin:12px 0}
+.nbDialog [role=status]:not(:empty){padding:10px 13px;border-radius:9px;background:#9367ed1e;margin:12px 0}
+.nbDialog textarea{min-height:92px}.nbDialog textarea.nbAnswer{min-height:230px}
+.nbDialog input[type=checkbox]{width:16px;margin-right:8px;vertical-align:middle}
+.nbDialog label{display:block;margin:8px 0}
+.nbDialog pre,.nbDialog details{padding:10px 12px;overflow-wrap:anywhere;white-space:pre-wrap;border-radius:10px;background:#8e75ca0e}
+.nbDialog summary{cursor:pointer;margin-bottom:6px}
+.nbCards{display:grid;gap:10px;margin-top:14px;overflow:auto;max-height:46vh}
+.nbCards.cards{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.nbCards section{min-width:0;border:1px solid var(--nb-line);padding:10px 16px;border-radius:13px;overflow-wrap:anywhere}
+.nbCards section:has(:checked){border-color:var(--violet);background:#915ced10}
+.nbCards strong,.nbCards p{display:block;margin:6px 0}
+.nbCards p{font-size:13px;line-height:1.7;opacity:.78}
+.nb img,.nb audio{max-width:100%;max-height:35vh;display:block;margin:10px 0}
+.nbRich .tiptap,.nbRead,.nbSide{font-size:15px;line-height:1.85;min-height:42vh;max-height:65vh;overflow:auto;border-radius:10px;border:1px solid var(--nb-line);padding:16px 22px;outline:none;overflow-wrap:anywhere}
+.nbRich .tiptap:focus{border-color:var(--violet)}
+.nbRich table{border-collapse:collapse;width:100%}.nbRich td,.nbRich th{border:1px solid var(--nb-line);min-width:48px;padding:6px}
+.nbRich .selectedCell{background:#955fec25}.nbRich ul[data-type=taskList]{list-style:none;padding:0}.nbRich li[data-checked]{display:flex;gap:6px}.nbRich li[data-checked] p{margin:0}
+#editor:has(.nbSide){display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,32%);gap:10px}
+#editor:has(.nbSide)>:not(#note),#editor:has(.nbSide) .nbModes{grid-column:1/-1}
+#editor:has(.nbSide) #nbTools{display:contents}
+#editor .nbSide{grid-column:2;grid-row:4/7;min-height:0;padding:10px}
+#editor .nbSide button{display:block;margin:5px 0;white-space:normal}
+#editor [hidden]{display:none!important}.nbViewport{overflow:auto;height:43vh;border:1px solid var(--nb-line);border-radius:12px;background:radial-gradient(#9f82ee45 .9px, transparent 1px) 0 0/18px 18px}
+.nbViewport g{cursor:grab;touch-action:none;user-select:none}
+@media print{body:has(.nbRead) *{visibility:hidden}body .nbRead,body .nbRead *{visibility:visible!important}body .nbRead{position:absolute;inset:0;max-height:none;overflow:visible;border:0;color:black}body .nbRead button{display:none}}
+@media(prefers-reduced-motion:no-preference){.nbDialog[open]{animation:nbEnter .16s ease-out}@keyframes nbEnter{from{opacity:0;transform:translateY(6px)}}}

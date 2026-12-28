@@ -176,7 +176,7 @@ export default function VideoNotes({state,api,openSaved}){
  <textarea placeholder="写下想法，和原文一起保存…" value={draft} onChange={e=>E(e.target.value)}/>
  <input value={tags} placeholder="标签，用空格分隔" onChange={e=>G(e.target.value)}/>
  <select aria-label="目标笔记" value={target} onChange={e=>N(e.target.value)}><option value="">新建私人笔记</option>{state.notes.map(n=><option key={n.id} value={n.id}>追加 · {n.title}</option>)}</select>
- <div className="vbar"><button disabled={!text||busy} className="primary" onClick={save}>保存并打开</button>
+ <div className="vbar"><button disabled={!text||busy} className="primary" onClick={save}>保存并打开</button><button disabled={!text||busy} onClick={()=>run(async()=>{await api('workspace',{action:'capture',kind:'视频',tag:doc.title,body:note});S('已摘入笔记收件箱')})}>摘入收件箱</button>
  <button title="导出 Markdown" onClick={()=>download(doc.title+'.md',note)}><Download size={14}/> MD</button><button onClick={()=>download(doc.title+'.txt',text)}>TXT</button></div>
  <details><summary><Sparkles size={15}/> 询问 AI · 翻译与整理</summary>
  <small>使用已配置的语言模型处理当前摘录</small>

@@ -65,6 +65,7 @@ def setup(c):
     create table if not exists report_plan(mid text primary key references meetings(id) on delete cascade,
       spec text not null,chosen text not null);
     create table if not exists agent_pauses(mid text primary key references meetings on delete cascade);
+    create table if not exists publication_versions(nid integer primary key references notes(id) on delete cascade,rev integer);
     create table if not exists publications(mid text primary key references meetings on delete cascade,nid integer references notes on delete set null);
     update reports set phase='已中断，可重新整理' where phase='整理中';
     """)
@@ -457,11 +458,12 @@ class Agent:
             body += "\n\n事项快照（最新状态见工作台）\n" + "\n".join(details)
         old = c.execute("select nid from publications where mid=?", (mid,)).fetchone()
         if old:
-            # Preserve edited or intentionally removed notes on retries.
-            c.execute(
-                "update notes set body=?, updated=datetime('now','localtime') where id=? and version=1",
-                (body, old[0]),
-            )
+            import vault
+            note=c.execute("""select n.* from notes n left join publication_versions p on p.nid=n.id
+                                where n.id=? and n.version=coalesce(p.rev,1) and n.meeting=?""",(old[0],mid)).fetchone()
+            if note and note['body']!=body:
+                vault.write_note(c,note,body)
+                c.execute("insert or replace into publication_versions values(?,?)",(old[0],note['version']+1))
         else:
             nid = c.execute(
                 "insert into notes(title,body,meeting) values(?,?,?)",

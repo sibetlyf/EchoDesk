@@ -229,7 +229,13 @@ class Meetings(unittest.TestCase):
             app.agent.publish(c, mid, "第一版")
         note = self.request("state")["notes"][0]
         self.assertIn("提交报告", note["body"])
-        self.request("notes", body={**note, "body": "我的修订"})
+        with app.db() as c:
+            app.agent.publish(c,mid,"第二次整理")
+            app.agent.publish(c,mid,"第三次整理")
+        newer=self.request("state")["notes"][0]
+        self.assertEqual(newer["version"],note["version"]+2)
+        self.assertIn("第三次整理",newer["body"])
+        self.request("notes", body={**newer, "body": "我的修订"})
         with app.db() as c:
             app.agent.publish(c, mid, "第二版")
         self.assertEqual(

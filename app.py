@@ -15,6 +15,7 @@ from speech import (
 )
 from analysis_engine import facts, search, related_action
 import engine
+import vault
 import sync_state
 import copilot, personal_voice, io, review, json, hashlib, radar
 import cloud_audio,meeting_stream,focus_items,voice_groups
@@ -103,6 +104,8 @@ def init(connect=None):
         followup.setup(c)
         copilot.reply_context.setup(c)
         sync_state.setup(c)
+        note_history(c)
+        vault.setup(c)
         cols = {r[1] for r in c.execute("pragma table_info(calendar)")}
         if "auto" not in cols:
             c.execute("alter table calendar add column auto integer default 0")
@@ -661,6 +664,8 @@ def protect(response):
     )
     if request.path=="/guide.html":
         response.headers["Content-Security-Policy"]+="; img-src data:"
+    else:
+        response.headers["Content-Security-Policy"]+="; img-src 'self' blob:"
     return response
 
 
@@ -1499,6 +1504,25 @@ def document_export():
     data=office.export(d['title'],d['body'],d['format'])
     return send_file(io.BytesIO(data),as_attachment=True,download_name='EchoDesk.'+d['format'])
 
+@app.post('/api/workspace')
+def workspace():
+    return jsonify(vault.process(db,DATA/'workspace',request.json))
+
+
+@app.post('/api/workspace/asset')
+def save_asset():
+    return jsonify(key=vault.file_asset(DATA/'workspace',request.files['file']))
+
+
+@app.get('/api/workspace/asset/<name>')
+def read_asset(name):
+    import re
+    if not re.fullmatch(r'[a-f0-9]{64}\.[a-z0-9]{2,6}',name):abort(404)
+    p=vault.safe(DATA/'workspace'/'assets',name)
+    if not p.is_file():abort(404)
+    return send_file(p,as_attachment=True)
+
+
 @app.post("/api/video/import")
 def import_online():
     import video_import
@@ -1562,6 +1586,7 @@ def notes():
     d = request.json
     title = d.get("title", "").strip() or "无标题笔记"
     body = d.get("body", "")
+    if len(body)>vault.MAX:raise ValueError('笔记过长')
     mid = d.get("meeting") or None
     with db() as c:
         if d.get("id"):
@@ -1571,17 +1596,11 @@ def notes():
                     "delete from notes where id=? and version=?", (key, d["version"])
                 )
             else:
-                note_history(c)
-                c.execute("""insert or ignore into note_history
-                    select id,version,title,body,updated from notes where id=? and version=?""",(key,d['version']))
-                c.execute("""delete from note_history where note=? and version not in
-                    (select version from note_history where note=? order by version desc limit 10)""",(key,key))
-                cursor = c.execute(
-                    """update notes set title=?,body=?,meeting=?,version=version+1,updated=datetime('now','localtime')
-                                 where id=? and version=?""",
-                    (title, body, mid, key, d["version"]),
-                )
-            if not cursor.rowcount:
+                try:
+                    vault.write_note(c,dict(id=key,version=d['version'],title=title),body,meeting=mid)
+                except vault.StaleNote:
+                    abort(409, "笔记已在其他窗口更改，请复制当前内容再刷新")
+            if d.get('delete') and not cursor.rowcount:
                 abort(409, "笔记已在其他窗口更改，请复制当前内容再刷新")
         else:
             key = c.execute(
@@ -2128,6 +2147,7 @@ def run_server(headless=False,ready=None):
     from werkzeug.serving import make_server
     server=make_server("127.0.0.1",PORT,app,threaded=True)
     init()
+    threading.Thread(target=vault.worker,args=(db,DATA/"workspace"),daemon=True).start()
     agent_enabled=True
     with db() as c:
         pending=[r[0] for r in c.execute("""select r.mid from reports r join meetings m on m.id=r.mid
