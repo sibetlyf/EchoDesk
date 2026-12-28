@@ -1,5 +1,11 @@
 $ErrorActionPreference='Stop'
 $base='dist/EchoDesk/_internal'
+New-Item -ItemType Directory -Force -Path "$base/native"|Out-Null
+Copy-Item build/native/* -Destination "$base/native" -Force
+foreach($pkg in 'soundcard','langgraph','langchain_core'){
+    $license=Get-Item ".venv/Lib/site-packages/$pkg-*.dist-info/licenses/LICENSE"
+    Copy-Item -LiteralPath $license.FullName -Destination "$base/$pkg-LICENSE.txt" -Force
+}
 & node docs/guide.mjs
 if($LASTEXITCODE){throw "Guide generation failed"}
 Copy-Item docs/guide.js,build/guide.html,RELEASE.md -Destination $base -Force

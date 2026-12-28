@@ -1,14 +1,23 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.9.2 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.10.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
 ![首次体验，使用独立的模拟数据](docs/welcome14.png)
 
+## 自主任务与桌面应用
+
+从会议标题旁进入“自主任务”。会中在本机优先查询任务、记忆与进度，会后和手动任务可由语言模型逐步选择工具。查看来源后可保存独立跟进笔记，原纪要不受影响。窗口支持任务栏、置顶小窗、关闭到托盘和再次唤起。系统需有 WebView2 Runtime。
+
+- [执行图](harness.py) 使用 LangGraph，按步骤在 SQLite 留下检查点。会中合并密集事件，深度任务单独排队。取消、关闭权限或修改原话后检查待执行结果。流程限制为每次最多 8 个只读工具步骤，其中最多 5 轮模型规划。
+- [会议工具](harness_tools.py) 检索原话、日程、任务、进度、未决项、长期记忆、历史会议和共享文档。用户“记住”的原话与已确认事项按来源召回。工具选择支持 OpenAI Chat / Responses 和 Anthropic Messages 的原生调用。模型看不到工具返回的历史正文，只收到命中数量。
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/a27af8b2726eccfcbdbffc1c79b5100248bb81bc) 的 matchScore 移植到 Python，消息合并和分步执行参考 agent-loop。未打包整个 DSH 主机，不加载第三方 MCP 进程，不允许模型直接发送、发言或替用户承诺。
+- 设备默认跟随 Windows，录音确认时折叠手动选项。已授权的旧规则仍沿用原设备，需要跟随系统时在规则里改选。
+
 ## 云端语义与离线兜底
 
-在“设置 → 模型 → 语言模型”中选择服务，填写账户可用的模型 ID 和密钥。官方协议可查 [百炼](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[火山方舟](https://docs.volcengine.com/docs/ark/chat-api?lang=en)、[DeepSeek](https://api-docs.deepseek.com/)、[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) 和 [Anthropic Messages](https://docs.anthropic.com/en/api/messages)。自定义服务支持 OpenAI Chat Completions、Responses 或 Anthropic Messages 的非流式文本请求。模型名由用户填写，服务商特有的签名、查询参数和自定义请求头需通过兼容网关处理。
+在“设置 → 语言模型”中选择服务，填写账户可用的模型 ID 和密钥。官方协议可查 [百炼](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[火山方舟](https://docs.volcengine.com/docs/ark/chat-api?lang=en)、[DeepSeek](https://api-docs.deepseek.com/)、[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) 和 [Anthropic Messages](https://docs.anthropic.com/en/api/messages)。自定义服务支持 OpenAI Chat Completions、Responses 或 Anthropic Messages 的非流式文本请求。模型名由用户填写，服务商特有的签名、查询参数和自定义请求头需通过兼容网关处理。
 
 勾选远程授权后先测试连接，再保存。另行勾选 Agent 语义补充后，新增转写会按批发送给所选模型。会议问答、纪要重点排序、选区改写、听写润色和智能画布共用语言模型设置。已安装 Qwen 时，云端连接失败会尝试本机推理。模型都不可用时保留本地规则和原话。声纹匹配、入会操作、代答授权和日程写入校验仍在本机执行。音频上传单独配置。
 
@@ -24,11 +33,11 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.9.2-x64.exe`。旧版先退出托盘并卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.10.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
-| 本地记录多人会议 | 设置 → 模型，先装 speech 和 people。到“音频与声纹”核对两个音轨、多人分离和会后复核。 |
+| 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
-| 启用 AI | 设置 → 模型，导入并选用 Qwen，或配置自己的模型接口。启用远程模型将向该服务发送相关内容。 |
+| 启用 AI | 设置 → 本地模型库，导入并选用 Qwen，或配置自己的模型接口。启用远程模型将向该服务发送相关内容。 |
 | 会后追踪 | 工作台 → 任务轨迹。根据发言原文核对负责人、截止日和进度。 |
 
 ## 自定义纪要和跨会议跟进
@@ -87,18 +96,18 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.9.2-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.10.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.9.2.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.10.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
 
 ## 技术结构
 
-Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，应用窗口由 Edge 应用模式承载，托盘和本机服务由 Python 进程持有。默认仅在 127.0.0.1:18763 监听，浏览器接口校验 Host、Origin 及会话令牌。
+Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，独立 WinForms 窗口内嵌 Microsoft WebView2，主窗口不再启动浏览器，托盘和本机服务由 Python 进程持有。默认仅在 127.0.0.1:18763 监听，浏览器接口校验 Host、Origin 及会话令牌。
 
 - [模型规划](canvas_plan.py) 约束内置小模型的 JSON 输出。画布表单校验原话、字段类型与笔记版本，并在单一事务内保存。
 - [工作台](frontend/Desk.jsx) 管理混排、响应式网格、拖拽、尺寸、撤销与折叠。用户布局保存在 Edge 专属配置中。
@@ -118,12 +127,13 @@ npm ci
 npm run build
 node docs/guide.mjs
 ./packaging/probe.ps1
-.venv/Scripts/python.exe -X utf8 -m unittest -v test_continuity test_office test_advisor test_canvas test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle
+.venv/Scripts/python.exe -X utf8 packaging/window.py
+.venv/Scripts/python.exe -X utf8 -m unittest -v test_harness test_providers test_continuity test_office test_advisor test_canvas test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle
 ./packaging/build.ps1
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.9.2-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.10.0-x64.exe。
 
 ## 生成本机 Release
 

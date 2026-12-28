@@ -114,7 +114,9 @@ class Continuity(unittest.TestCase):
                 self.w.scan(pool)
                 self.assertLess(time.monotonic()-t,1.5)
                 self.assertEqual(self.w.states['dingtalk']['phase'],'active')
-                self.assertNotIn('wemeet',self.w.states)
+                self.assertEqual(self.w.states['wemeet']['signal'],'running')
+                self.assertEqual(self.w.states['wemeet']['phase'],'idle')
+                self.assertNotIn('wemeet',self.w.bindings)
                 future=self.w.inflight['wemeet'][1]
                 self.w.set_rule(dict(key='wemeet',mode='off'))
                 blocked.set();future.result(2)

@@ -87,8 +87,20 @@ def download(key):
  if key not in ('speech','people','vad'):raise ValueError('不支持的组件')
  begin()
  def run():
-  try:acquire(key)
-  except Exception as e:state.update(status='获取失败，可重试或导入离线包 · '+(str(e)[:70] if isinstance(e,ValueError) else type(e).__name__))
+  import time
+  try:
+   for attempt in range(3):
+    try:
+     acquire(key)
+     return
+    except (requests.RequestException,EOFError,tarfile.TarError) as err:
+     code=getattr(getattr(err,'response',None),'status_code',None)
+     reason='HTTP '+str(code) if code else '连接中断或超时'
+     if attempt==2 or code in (401,403,404):
+      raise ValueError('模型源'+reason+'，请检查网络或导入对应离线包') from err
+     state.update(status=reason+' · 正在重试 '+str(attempt+1)+'/2')
+     time.sleep(1+attempt)
+  except Exception as e:state.update(status='获取失败 · '+(str(e)[:75] if isinstance(e,ValueError) else type(e).__name__))
   finally:finish()
  threading.Thread(target=run,daemon=True).start()
 

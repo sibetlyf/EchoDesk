@@ -156,13 +156,14 @@ export function Home({state:s,calendar}){
  },[])
  useEffect(()=>{if(drawer&&!modal.current?.open)modal.current.showModal()},[drawer])
  const active=watch?.apps?.find(a=>a.signal==='live'&&a.mode!=='off'&&a.phase!=='blocked')
+ const running=watch?.apps?.find(a=>['running','possible','waiting'].includes(a.signal)&&a.mode!=='off')
  const title=id=>widgets[id]?.[0]||s.meetings.find(m=>'m'+m.id===id)?.title
  const slot=source.current.layouts[cols]?.[target]||{}
  return <div className="home11" ref={wrap}>
  <div className="banner11"><h1>今天</h1><small>{new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}</small><span className="fill11"/>
  <div>{button('new','导入',Upload)}{button('offline','线下会议',Mic)}{button('calendar','预约',CalendarPlus)}</div>
  <div className="launch11">{button('detect','检测会议',AudioLines,'','soft')}{button('joinDialog','加入会议',Video,'','primary')}</div></div>
- <div className="tools11"><i/><button data-action="detect" className="indicator">{active?active.name+' · '+(active.mid?'正在记录':'检测到应用活动'):'检测到会议时按规则处理'}<Settings2/>检测设置</button>
+ <div className="tools11"><i/><button data-action="detect" className="indicator">{active?active.name+' · '+(active.mid?'正在记录':'检测到应用活动'):running?running.name+' · 客户端运行中':'检测到会议时按规则处理'}<Settings2/>检测设置</button>
  <div className="fill11"/>{prev&&<button onClick={()=>{save(prev);before(null)}}><Undo2/>撤销</button>}
  <button className="soft" onClick={()=>show('widgets')}><Plus/>添加卡片</button><button onClick={()=>edit(!editing)}><PanelsTopLeft/>{editing?'完成整理':'整理布局'}</button></div>
  {!editing&&<Welcome initial={s.welcome&&!s.meetings.length&&!s.recording} hasModel={s.audioReady} Markdown={Markdown}/>}

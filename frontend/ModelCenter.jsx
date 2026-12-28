@@ -56,9 +56,9 @@ export function ModelCenter({settings,request}){
     {!usable.some(m=>m.id===choices[key])&&<option disabled value={choices[key]}>{models.length?'模型不可用，请重新选择':'正在检查…'}</option>}
     {usable.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
    </select></label>)}
-  <small>保存后对新会议和下次听写生效。语音识别在本机运行。</small>
+  <small>云端转写开启时，会议转录选择用于本地复核。全局听写始终在本机运行。</small>
   {createPortal(<article className="modelCard">
-   <h2>语音模型库</h2>
+   <h2>可选转写模型 · Whisper 与 Paraformer</h2>
    <details className="audition"><summary><ChevronDown size={15}/>用同一段音频对比所选模型</summary>
     <small>选择 30 秒以内的 WAV 或 FLAC 文件。只在本机试转，不创建会议。首次试转包含加载时间。</small>
     <div className="row"><input type="file" aria-label="试转音频" accept=".wav,.flac" disabled={testing} onChange={e=>{setSample(e.target.files[0]);result([])}}/>
@@ -66,7 +66,7 @@ export function ModelCenter({settings,request}){
     <div aria-live="polite">{results.map(r=><p key={r.id}><b>{asrName(r.id)}</b>　{r.message}</p>)}</div>
    </details>
    <div className="catalogGrid">
-   {models.map(m=>{
+   {models.filter(m=>m.id!=='sensevoice').map(m=>{
     const downloading=m.state==='downloading', percent=Math.min(100,Math.floor((m.done||0)*100/m.size))
     return <div className="asrItem" key={m.id}>
      <div><strong>{m.name}</strong>
@@ -103,14 +103,14 @@ export function LanguageCatalog({request}){
    return ()=>clearTimeout(timer)
   }
  },[data,error])
- return <details>
-  <summary>更多本地语言模型{active?' · 下载中':''}</summary>
+ return <details open>
+  <summary>可用模型{active?' · 下载中':''}</summary>
   <small>通过本机 Ollama 下载。选择后先测试连接，再保存设置。</small>
   {data.items.map(m=><div className="asrItem" key={m.name}>
-    <div>{m.name}<small>约 {m.gb} GB　{m.status}</small></div>
-    {m.ready?<button type="button" data-action="pickModel" data-id={JSON.stringify({name:m.name,endpoint:data.endpoint})}>选用</button>:
+    <div>{m.name}<small>约 {m.gb} GB　{m.status||'未安装'}</small></div>
+    {m.ready?<button type="button" data-action={m.name==='qwen2.5:1.5b'?'useQwen':'pickModel'} data-id={JSON.stringify({name:m.name,endpoint:data.endpoint})}>选用</button>:
     confirm===m.name?<div className="asrAction"><button type="button" onClick={()=>setConfirm('')}>取消</button><button type="button" onClick={()=>load(m.name)}>确认下载</button></div>:
-    <button type="button" disabled={active} onClick={()=>setConfirm(m.name)}>{m.busy?'下载中':'下载'}</button>}
+    <button type="button" data-model={m.name} disabled={active} onClick={()=>setConfirm(m.name)}>{m.busy?'下载中':'下载'}</button>}
   </div>)}
   {error&&<div role="alert">{error}<button type="button" onClick={()=>load()}>刷新</button></div>}
  </details>

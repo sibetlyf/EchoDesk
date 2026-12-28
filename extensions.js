@@ -73,8 +73,9 @@ export async function pulse(){
 }
 async function detect(){
  let x=cache=await api.json('watch')
- api.popup('检测会议','<div class="row between"><p>默认先提醒，授权后才会录音。</p>'+b('从正在运行的软件添加','chooseApp','','primary')+b('刷新','detect')+'</div><div class="rulebox">'+x.apps.map(r=>'<div class="rule"><div class="fill11"><b>'+esc(r.name)+'</b><small>'+esc(r.custom?(r.signal==='live'?'进程正在运行':'进程未运行'):stateMap[r.signal])+' · '+({ask:'询问',off:'已关闭',auto:'已授权自动录音'}[r.mode])+'</small></div>'+
- (r.mid?b('返回会议','meeting',r.mid):r.signal==='live'||r.signal==='possible'?b('开始记录','monitorRoom',r.key,'soft'):'')+b('触发规则','rule',r.key)+(r.custom?b('移除','delRule',r.key):'')+'</div>').join('')+'</div><div class="row"><label class="fill11">重连等待时间（秒）<input type="number" min="15" max="900" id="grace" value="'+x.grace+'"></label>'+b('保存等待时间','saveGrace')+'</div><small>暂时失联会暂停自动采集，重新连接后续写同一份转写。收到明确结束信号或超过等待时间后整理。手动暂停会保留。</small><p class="warn">'+esc(x.problem)+'</p><details><summary>最近触发记录</summary>'+x.events.map(v=>'<p>'+esc(v.at+' · '+v.detail)+'</p>').join('')+'</details>')
+ x.apps.sort((a,b)=>Number(b.signal!=='absent')-Number(a.signal!=='absent')||Number(b.installed)-Number(a.installed))
+ api.popup('检测会议','<div class="row between"><p>默认先提醒，授权后才会录音。</p>'+b('从正在运行的软件添加','chooseApp','','primary')+b('刷新','detect')+'</div><div class="rulebox">'+x.apps.map(r=>'<div class="rule"><div class="fill11"><b>'+esc(r.name)+'</b><small>'+esc(r.custom?(r.signal==='live'?'进程正在运行':'进程未运行'):((r.signal==='absent'&&r.installed?'已安装 · 未启动':stateMap[r.signal])+(r.exe?' · '+r.exe:'')))+' · '+({ask:'询问',off:'已关闭',auto:'已授权自动录音'}[r.mode])+'</small></div>'+
+ (r.mid?b('返回会议','meeting',r.mid):['running','possible','live'].includes(r.signal)?b('开始记录','monitorRoom',r.key,'soft'):'')+b('触发规则','rule',r.key)+(r.custom?b('移除','delRule',r.key):'')+'</div>').join('')+'</div><div class="row"><label class="fill11">重连等待时间（秒）<input type="number" min="15" max="900" id="grace" value="'+x.grace+'"></label>'+b('保存等待时间','saveGrace')+'</div><small>暂时失联会暂停自动采集，重新连接后续写同一份转写。收到明确结束信号或超过等待时间后整理。手动暂停会保留。</small><p class="warn">'+esc(x.problem)+'</p><details><summary>最近触发记录</summary>'+x.events.map(v=>'<p>'+esc(v.at+' · '+v.detail)+'</p>').join('')+'</details>')
 }
 let apps=[]
 function processRows(entries){
@@ -90,10 +91,12 @@ async function rule(id){
  if(!r)throw Error('请重新选择应用')
  const devices=await api.json('devices').catch(()=>[])
  const custom=id.startsWith('exe-')
- api.popup('触发规则 · '+esc(r.name),'<form id="rule11">'+(r.path?'<small style="overflow-wrap:anywhere">'+esc(r.path)+'</small>':'')+'<p>'+(custom?'只要该程序运行即触发，包括程序在后台空闲的时间。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+api.devicesView(devices)+'<p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。设备变更时需要重新选择。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+(custom?b('重新选择','chooseApp'):'')+b('保存触发规则','saveRule',id,'primary'))
+ api.popup('触发规则 · '+esc(r.name),'<form id="rule11">'+(r.path?'<small style="overflow-wrap:anywhere">'+esc(r.path)+'</small>':'')+'<p>'+(custom?'只要该程序运行即触发，包括程序在后台空闲的时间。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+'<details><summary>录音设备 · 默认跟随系统</summary>'+api.devicesView(devices)+'</details><p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。默认跟随系统切换，手动指定的设备保持固定。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+(custom?b('重新选择','chooseApp'):'')+b('保存触发规则','saveRule',id,'primary'))
+ if(r.mode==='auto')for(const k of ['mic','system'])$('rule11').elements[k].value=''
  for(let [track,info] of Object.entries(r.tracks||{})){
   const dev=devices.find(d=>d.name===info.name&&d.loop===(track==='system'))
-  if(dev)$('rule11').elements[track].value=dev.id
+  if(info.default)$('rule11').elements[track].value='default'
+  else if(dev)$('rule11').elements[track].value=dev.id
  }
 }
 function tip(text){
@@ -158,11 +161,8 @@ export async function extras(a,id,el){
  case 'choose12':$('modelFile12').click();break
  case 'reload12':await showPacks();break
  case 'download12':await json('packs',{key:id});await showPacks();break
- case 'useQwen':$('provider').value='bundled';$('provider').dispatchEvent(new Event('change',{bubbles:true}));api.notify('已选择本地 Qwen，请保存设置');break
+ case 'useQwen':document.querySelector('.configTabs [data-id="0"]').click();$('provider').value='bundled';$('provider').dispatchEvent(new Event('change',{bubbles:true}));api.notify('已选择本地 Qwen，请保存设置');break
  case 'moreASR':$('catalog').scrollIntoView({behavior:'smooth'});break
- case 'pullQwen':{
-  const el=$('llm-store').querySelector('details');el.open=true
-  el.scrollIntoView({behavior:'smooth'});api.notify('在下方模型库确认下载 Qwen 1.5B');break}
  case 'back11':{
   const [k,v]=(trail.pop()||'hub|').split('|');returning=true;await api.go(k,v);break}
  case 'rail':localStorage.echoRail=document.body.classList.contains('rail')?'0':'1';appearance();break
@@ -181,11 +181,11 @@ export async function extras(a,id,el){
   const x=await json('watch'),r=x.apps.find(e=>e.key===id)
   if(!r)throw Error('检测信息已变化')
   if(r.mid){await api.go('meeting',r.mid);break}
-  if(!['live','possible'].includes(r.signal))throw Error('通话状态已变化，请重新检测')
+  if(!['live','possible','running'].includes(r.signal))throw Error('通话状态已变化，请重新检测')
   const choice=a==='pickRoom'?$('pendingRoom').value:''
   const data=await json('join',{title:r.name+' '+new Date().toLocaleTimeString(),watch:id,selected:choice==='new'?'':choice,new:choice==='new',url:''})
   if(data.choices){
-   api.popup('选择要接续的会议','<p>'+esc(r.name)+' 有多场待入会议。选择对应预约可保留已写的笔记。</p><label>会议记录<select id="pendingRoom">'+data.choices.map(c=>opt(c.id,c.title+' · '+c.created.slice(11,16),'')).join('')+opt('new','单独新建会议','')+'</select></label>'+b('下一步，选择录音设备','pickRoom',id,'primary'))
+   api.popup('选择要接续的会议','<p>'+esc(r.name)+' 有多场待入会议。选择对应预约可保留已写的笔记。</p><label>会议记录<select id="pendingRoom">'+data.choices.map(c=>opt(c.id,c.title+' · '+c.created.slice(11,16),'')).join('')+opt('new','单独新建会议','')+'</select></label>'+b('下一步，确认录音','pickRoom',id,'primary'))
    break
   }
   await api.go('meeting',data.id);watchKey={id,mid:data.id}
@@ -363,9 +363,9 @@ async function showPacks(){
  try{
   let x=await api.json('packs')
   if(box!==$('packs12'))return
-  box.innerHTML='<h2>离线组件</h2><p>按需安装。文字记录与云端纪要可直接使用。语音转写需要本机语音包。</p>'+
-  x.items.map(m=>'<div class="rule"><div class="fill11">'+esc(m.name)+'<small>'+Math.round(m.size/1048576)+' MB · '+(m.ready?'可用':'未安装')+'</small></div>'+
-  (m.ready?(m.id==='qwen'?b('选用','useQwen','','soft'):''):m.id==='qwen'?b('下载','pullQwen'):m.id==='voice'?b('导入拟声包','choose12'):m.id==='whisper'?b('模型库','moreASR'):x.busy?'':b('下载','download12',m.id,'soft'))+'</div>').join('')+
+  box.innerHTML='<h2>语音与声纹组件</h2><p>首次本地转写安装 SenseVoice。多人会议再安装声纹与分离。云端转写只需断句。</p>'+
+  x.items.filter(m=>!['whisper','qwen'].includes(m.id)&&(!m.ready||m.id!=='vad'||!x.items.find(x=>x.id==='speech')?.ready)).map(m=>'<div class="rule"><div class="fill11">'+esc(m.name)+'<small>'+Math.round(m.size/1048576)+' MB · '+(m.ready?'可用':'未安装')+'</small></div>'+
+  (m.ready?'':m.id==='voice'?b('导入拟声包','choose12'):x.busy?'':b('下载','download12',m.id,'soft'))+'</div>').join('')+
   '<div class="row"><input id="modelFile12" type="file" accept=".echomodel" hidden>'+b('导入离线包','choose12')+b('刷新状态','reload12')+'</div><small id="packState12">'+esc(x.status||'文件仅在本机校验，安装完成后可选择模型。')+'</small>'+(x.busy?'<progress max="100" value="'+x.progress+'"></progress>':'')
   if(x.busy)packsTimer=setTimeout(showPacks,1500)
   else window.dispatchEvent(new Event('echo-models'))

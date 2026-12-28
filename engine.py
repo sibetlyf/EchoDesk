@@ -18,10 +18,10 @@ MODELS.mkdir(exist_ok=True)
 RUNTIME = ROOT / 'runtime' / 'ollama.exe'
 OLLAMA = str(RUNTIME) if RUNTIME.is_file() else shutil.which('ollama')
 BUNDLED = "http://127.0.0.1:"+str(int(os.getenv("ECHO_MODEL_PORT","18764")))
-import providers, semantics
+import providers, semantics, harness
 CLOUD = providers.CLOUD
 REMOTE = (*CLOUD, "compatible")
-DEFAULTS = dict(protocol="chat", semantic=False,
+DEFAULTS = dict(planModel=False, protocol="chat", semantic=False,
     cloudAudio=False,audioConsent=False,audioURL='',audioModel='',
     archive=True,
     recall=True,
@@ -41,8 +41,8 @@ DEFAULTS = dict(protocol="chat", semantic=False,
     diarize=True,
     goal="核对决策，跟进负责人、期限与风险",
     dictionary="",
-    mic="",
-    system="",
+    mic="default",
+    system="default",
 )
 if os.getenv("MEETING_OLLAMA"):
     DEFAULTS.update(provider="ollama", model=os.environ["MEETING_OLLAMA"])
@@ -51,6 +51,7 @@ start_lock = threading.Lock()
 
 
 def setup(c):
+    harness.setup(c)
     semantics.setup(c)
     cloud_audio.setup(c)
     c.executescript("""
@@ -73,12 +74,14 @@ def settings(c):
     if row:
         cfg.update(json.loads(row["settings"]))
         cfg["hasKey"] = bool(row["secret"])
+        if not cfg['mic'] and not cfg['system']:cfg.update(mic='default',system='default')
     return cfg
 
 
 def configure(c, data, save):
     old = settings(c)
     cfg = {k: data.get(k, old[k]) for k in DEFAULTS}
+    cfg['planModel']=data.get('planModel',old['planModel'] if old['provider']==cfg['provider'] and old['endpoint']==cfg['endpoint'] else False) is True
     if cfg['format'] not in ('standard','actions','project','custom'):raise ValueError('未知模板')
     if not isinstance(cfg['template'],str) or len(cfg['template'])>1800:raise ValueError('模板最多 1800 字')
     minutes.headings(cfg)
@@ -136,10 +139,12 @@ def configure(c, data, save):
         cfg["_key"] = secret(c)
     if cfg["provider"] in CLOUD and not cfg.get("_key"):
         raise ValueError("请填写 API Key")
-    cloud_audio.configure(c,cfg,old,data,save)
+    if save:cloud_audio.configure(c,cfg,old,data,save)
     if save:
         if any(cfg[k]!=old[k] for k in ("provider","endpoint","model","protocol","agent","semantic")) or key or data.get("clearKey"):
             c.execute("delete from semantic_queue")
+        if any(cfg[k]!=old[k] for k in ('agent','knowledge','recall','provider','model','endpoint','protocol','planModel')) or key or data.get('clearKey'):
+            harness.stop(c)
         key = cfg.pop("_key", "")
         encrypted = (
             win32crypt.CryptProtectData(key.encode(), "meeting", None, None, None, 1)
@@ -224,7 +229,7 @@ def transport_status(cfg):
     return ""
 
 
-def chat(cfg, instruction, prompt, limit=500, *, structure=None, strict=False, realtime=False):
+def chat(cfg, instruction, prompt, limit=500, *, structure=None, strict=False, realtime=False, tools=None):
     global _failure
     if cfg["provider"] == "rules":
         return ""
@@ -233,7 +238,7 @@ def chat(cfg, instruction, prompt, limit=500, *, structure=None, strict=False, r
         failure = _failure
         if strict or not failure or failure[0] != token or time.monotonic() >= failure[1]:
             try:
-                answer = providers.generate(cfg, instruction, prompt, limit, 15 if realtime or strict else 70)
+                answer = providers.generate(cfg, instruction, prompt, limit, 15 if realtime or strict else 70, tools=tools)
                 _failure = None
                 return answer
             except ValueError as exc:
@@ -406,6 +411,9 @@ class Agent:
                         if cfg['knowledge']:
                             c.execute("""insert or ignore into library(nid,kind) select p.nid,'会议纪要' from publications p join notes n on p.nid=n.id
                                 where p.mid=? and n.version=1 and not exists (select 1 from unlinked where nid=n.id)""",(mid,))
+
+                    if lines and cfg['agent'] and harness.enabled(c,mid,cfg):
+                        harness.submit(c,mid,cfg,'post')
 
     def refresh_tasks(self,c,mid):
         """Rebuild the affected meeting locally, retaining template, sources and edited notes."""

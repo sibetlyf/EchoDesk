@@ -204,7 +204,10 @@ def add_line(
             c.execute("rollback to local_routing")
             briefcase.event(c,mid,'联动失败','原话已保存 · '+str(key))
         finally:c.execute("release local_routing")
-        engine.semantics.enqueue(c,mid,key,engine.settings(c))
+        cfg=engine.settings(c)
+        engine.semantics.enqueue(c,mid,key,cfg)
+        if agent_enabled and phase in ('准备中','录制中') and engine.harness.enabled(c,mid,cfg):
+            engine.harness.submit(c,mid,cfg,'live')
         return key
 
 
@@ -280,6 +283,18 @@ def process_file(mid, tracks):
         status(mid, "已中断", str(exc))
 
 
+import default_audio
+
+
+def select_tracks(data):
+    result={}
+    for key in ('mic','system'):
+        value=data.get(key)
+        if value is None or value=='':continue
+        result[key]='default' if value=='default' else int(value)
+    return result
+
+
 def devices():
     with pa.PyAudio() as audio:
         api=audio.get_host_api_info_by_type(pa.paWASAPI)['index']
@@ -292,7 +307,7 @@ def devices():
 
 def require_speech(cfg):
     if not (model_store.BASE/'vad.onnx').is_file() or (not cfg.get('cloudAudio') and not model_store.ready(cfg['asr'])):
-        raise ValueError('尚未安装所选转写或断句模型，请在设置 → 离线组件下载或导入语音包')
+        raise ValueError('尚未安装所选转写或断句模型，请在设置 → 本地模型库下载或导入语音包')
 
 def partial_due(end,step,elapsed=None):
     # Anchor the first draft to speech onset, not a wall-clock boundary on the device.
@@ -330,6 +345,11 @@ class Capture:
         try:
             require_speech(self.cfg)
             for track, index in self.selected.items():
+                if index=='default':
+                    stream=default_audio.Follow(track)
+                    self.streams.append(stream)
+                    self.readers.append(threading.Thread(target=self.read,args=(stream,track,48000,1),daemon=True))
+                    continue
                 device = self.audio.get_device_info_by_index(index)
                 if (
                     bool(device["isLoopbackDevice"]) != (track == "system")
@@ -391,6 +411,16 @@ class Capture:
         finally:self.recovering.pop(track,None)
 
     def read(self, stream, track, rate, channels):
+        if isinstance(stream,default_audio.Follow):
+            import pythoncom
+            pythoncom.CoInitialize()
+        try:self.read_loop(stream,track,rate,channels)
+        finally:
+            if isinstance(stream,default_audio.Follow):
+                stream.close()
+                pythoncom.CoUninitialize()
+
+    def read_loop(self,stream,track,rate,channels):
         vad = detector(.38)
         base = 0
         was_paused = False
@@ -401,10 +431,25 @@ class Capture:
                 while not self.stop.is_set():
                     try:
                         raw = stream.read(rate // 10, exception_on_overflow=False)
+                        if isinstance(stream,default_audio.Follow):
+                            self.recovering.pop(track,None)
+                            if stream.changed:
+                                self.enqueue(vad,track,base,True)
+                                vad=detector(.38)
+                                base=output.tell()
+                                stream.changed=False
+                                watch.log(self.mid,'device_back',track+' · 已跟随默认设备')
                     except (OSError, IOError):
                         self.enqueue(vad,track,base,True)
                         vad=detector(.38)
                         base=output.tell()
+                        if isinstance(stream,default_audio.Follow):
+                            self.recovering[track]='等待系统默认设备'
+                            self.levels[track]=0
+                            if not self.stop.wait(.5) and not self.paused.is_set():
+                                output.write(np.zeros(RATE//2,dtype='float32'))
+                                base=output.tell()
+                            continue
                         stream=self.reopen(stream,track,rate,channels)
                         if stream is None:break
                         continue
@@ -802,11 +847,7 @@ def create():
         if mode == "live":
             if request.form.get("consent") != "yes":
                 raise ValueError("请先确认录音许可")
-            tracks = {
-                k: int(request.form[k])
-                for k in ("mic", "system")
-                if request.form.get(k)
-            }
+            tracks = select_tracks(request.form)
             if not tracks:
                 raise ValueError("请选择麦克风或系统回放设备")
             capture = Capture(mid, tracks)
@@ -1257,6 +1298,19 @@ def calendar():
     )
 
 
+@app.post('/api/audio/test')
+def audio_test():
+    d=request.json
+    with db() as c:
+        old=engine.settings(c)
+        cfg=dict(old,cloudAudio=True,audioURL=d.get('audioURL',''),audioModel=d.get('audioModel',''))
+        cloud_audio.configure(c,cfg,old,d,False)
+        if old['audioURL']==cfg['audioURL']:cloud_audio.private(c,cfg)
+        if d.get('audioToken','').strip():cfg['_audioToken']=d['audioToken'].strip()
+    cloud_audio.transcribe(np.zeros(16000,dtype='float32'),cfg)
+    return jsonify(message='语音接口已返回有效文本字段')
+
+
 @app.post("/api/settings/<op>")
 def preferences(op):
     if op not in ("save", "test"):
@@ -1433,7 +1487,7 @@ def room_record(mid):
     global current
     if not request.json.get("consent"):
         abort(400, "请确认已获得录音许可")
-    tracks = {k: int(request.json[k]) for k in ("mic", "system") if request.json.get(k)}
+    tracks = select_tracks(request.json)
     if not tracks:
         abort(400, "请至少选择一个采集设备")
     with guard:
@@ -1496,6 +1550,13 @@ def manual_line(mid):
     return jsonify(ok=True)
 
 
+@app.post("/api/harness/<mid>")
+def harness_api(mid):
+    with db() as c:
+        if request.json.get('op','view')!='view':c.execute("begin immediate")
+        return jsonify(engine.harness.handle(c,mid,request.json))
+
+
 @app.post("/api/agent/<mid>/<op>")
 def agent_actions(mid, op):
     with db() as c:
@@ -1504,6 +1565,7 @@ def agent_actions(mid, op):
         if op == "pause":
             live.cancel(mid)
             c.execute("insert or ignore into agent_pauses values(?)", (mid,))
+            engine.harness.stop(c,mid)
             c.execute("delete from semantic_queue where mid=?",(mid,))
             c.execute(
                 "update reports set phase='已暂停' where mid=? and phase='整理中'",
@@ -1669,6 +1731,9 @@ def begin_auto(key,name,tracks):
         available=devices()
         chosen={}
         for track,spec in tracks.items():
+            if spec.get('default'):
+                chosen[track]='default'
+                continue
             matches=[d for d in available if d['name']==spec['name'] and bool(d['loop'])==(track=='system')]
             if len(matches)!=1:raise ValueError('设备改变或重名，请重新选择')
             chosen[track]=int(matches[0]['id'])
@@ -1717,6 +1782,9 @@ def watcher():
                 for a in ['mic','system']:
                     idx=d.get(a)
                     if idx is None or idx=='':continue
+                    if idx=='default':
+                        tracks[a]={'default':True}
+                        continue
                     match=[item for item in available if item['id']==int(idx) and bool(item['loop'])==(a=='system')]
                     if len(match)!=1:raise ValueError('请重新选择录音设备')
                     tracks[a]={'name':match[0]['name']}
@@ -1727,16 +1795,29 @@ def watcher():
     with db() as c:
         recent=rows(c,"select * from observations order by id desc limit 16")
     apps=[]
+    active=callwatch.desktop()
+    installed=native.installed(int(time.monotonic()//60))
     for key in dict.fromkeys([*callwatch.APPS,*rules]):
         rule=rules.get(key,{})
         entry=watch.states.get(key,{})
+        signal=entry.get('signal','absent')
+        if key in active and signal=='absent':signal='running'
+        if key in callwatch.APPS and key not in active and key not in watch.bindings:signal='absent'
         apps.append(dict(name=rule.get('name') or callwatch.APPS[key][0],key=key,mode=rule.get('mode','ask'),
-            signal=entry.get('signal','absent'),custom=key not in callwatch.APPS,phase=entry.get('phase','idle'),
+            exe=active.get(key,{}).get('exe') or (installed[key].name if key in installed else ''),
+            installed=key in installed,signal=signal,custom=key not in callwatch.APPS,phase=entry.get('phase','idle'),
             mid=watch.bindings.get(key,''),tracks=json.loads(rule.get('options','{}'))))
     return jsonify(apps=apps,grace=grace,events=recent,problem=watch.problem)
 
 @app.get('/favicon.ico')
 def favicon():return '',204
+
+show_window=None
+@app.post('/api/activate')
+def activate():
+    if show_window:show_window()
+    return jsonify(ok=bool(show_window))
+
 
 @app.get('/api/health')
 def health():
@@ -1794,6 +1875,7 @@ def run_server(headless=False,ready=None):
            where r.phase='已中断，可重新整理' and m.status='已整理'""")] if engine.settings(c)['provider'] not in engine.REMOTE else []
     for mid in pending:agent.schedule(mid)
     for action,args in [(desktop_voice.listen,(agent,lambda:bool(current and not current.paused.is_set()))),
+            (engine.harness.loop,(agent,True)),(engine.harness.loop,(agent,False)),
             (schedule_loop,()),(watch.loop,()),(engine.semantics.loop,(agent,))]:
         threading.Thread(target=action,args=args,daemon=True).start()
     if ready:ready(server)
@@ -1801,6 +1883,9 @@ def run_server(headless=False,ready=None):
     server.serve_forever()
 
 if __name__=="__main__":
-    run_server("--headless" in os.sys.argv)
+    if '--headless' in os.sys.argv:run_server(True)
+    else:
+        import desktop
+        desktop.main()
 
 

@@ -1,5 +1,38 @@
 """Stateless text transports. Never replay credentials across a redirect."""
 import requests
+import json
+
+
+def functions(mode,options):
+    result=[]
+    for name,label in {**options,"finish":"结束本轮"}.items():
+        schema=dict(type="object",properties={"query":dict(type="string",description="本次发言中的原词，可留空")},
+                    additionalProperties=False,required=["query"])
+        fn=dict(name=name,description=label,parameters=schema)
+        if mode=="anthropic":result.append(dict(name=name,description=label,input_schema=schema))
+        elif mode=="responses":result.append(dict(type="function",**fn))
+        else:result.append(dict(type="function",function=fn))
+    return result
+
+
+def selected(mode,obj):
+    if mode=="chat":
+        choice=obj["choices"][0]
+        if choice.get('finish_reason') in ('length','content_filter') or choice['message'].get('refusal'):
+            raise ValueError("请求被拒绝或截断")
+        calls=[x['function'] for x in choice['message'].get('tool_calls',[])]
+    elif mode=="anthropic":
+        if obj.get("stop_reason") in ("max_tokens","refusal"):raise ValueError("请求被拒绝或截断")
+        calls=[x for x in obj["content"] if x.get('type')=='tool_use']
+    else:
+        if obj.get('status','completed')!='completed' or obj.get("error"):raise ValueError("请求未完成")
+        calls=[x for x in obj.get("output",[]) if x.get("type")=="function_call"]
+    if not calls:return None
+    if len(calls)!=1:raise ValueError("每轮仅允许一项操作")
+    call=calls[0]
+    args=call["input"] if mode=="anthropic" else json.loads(call["arguments"])
+    if not isinstance(args,dict) or set(args)-{"query"}:raise ValueError("参数无效")
+    return json.dumps(dict(tool=call["name"],query=args.get("query","")),ensure_ascii=False)
 
 CLOUD = {
     "ali": "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -31,7 +64,7 @@ def endpoint(root, mode):
     return root + PATHS[mode]
 
 
-def generate(cfg, system, prompt, limit, timeout):
+def generate(cfg, system, prompt, limit, timeout, tools=None):
     mode = protocol(cfg["provider"], cfg.get("protocol"))
     url = endpoint(cfg["endpoint"], mode)
     data = dict(model=cfg["model"])
@@ -50,11 +83,16 @@ def generate(cfg, system, prompt, limit, timeout):
         else:
             data.update(messages=[dict(role="system", content=system), dict(role="user", content=prompt)], stream=False)
             data["max_completion_tokens" if cfg["provider"] == "openai" else "max_tokens"] = limit
+    if tools:
+        data['tools']=functions(mode,tools)
     try:
         r = requests.post(url, headers=headers, json=data, timeout=(5, timeout), allow_redirects=False)
         if r.status_code != 200:
             raise ValueError(f"模型服务返回 HTTP {r.status_code}，请检查地址、模型与密钥")
         obj = r.json()
+        if tools:
+            selection=selected(mode,obj)
+            if selection:return selection
         if mode == "chat":
             choice = obj["choices"][0]
             if choice.get("finish_reason") in ("length", "content_filter") or choice["message"].get("refusal"):

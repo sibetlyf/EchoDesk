@@ -51,10 +51,13 @@ with tempfile.TemporaryDirectory() as tmp:
     p.goto(base)
     p.get_by_text('转写模型尚未安装',exact=False).first.wait_for()
     go('settings')
+    click('[data-action=configTab][data-id="3"]')
     p.locator('#packs12 .rule').first.wait_for();snap('models-empty')
     assert requests.post(base+'/api/packs',headers={'X-Session':token},files={'file':('broken.echomodel',b'invalid')}).status_code==400
+    click('.configTabs [data-action=configTab][data-id="0"]')
     for provider in ['ali','volcano','compatible','rules']:p.locator('#provider').select_option(provider)
     action('saveConfig');p.get_by_text('配置已保存',exact=True).first.wait_for()
+    click('.configTabs [data-action=configTab][data-id="3"]')
     for name in ['speech','people','whisper','qwen','voice']:
      with p.expect_response(lambda r:r.request.method=='POST' and '/api/packs' in r.url,timeout=105000) as answer:
       p.locator('#modelFile12').set_input_files(str(packs/('EchoDesk-'+name+'.echomodel')),timeout=105000)

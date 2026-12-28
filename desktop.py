@@ -8,7 +8,7 @@ logging.basicConfig(handlers=[RotatingFileHandler(data/'app.log',maxBytes=900000
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 def err(msg):
     logging.error(msg)
-    if not set(('--headless','--test-tray')).intersection(sys.argv):ctypes.windll.user32.MessageBoxW(0,str(msg),'回声 · EchoDesk',16)
+    if not set(('--headless','--test-tray','--test-window')).intersection(sys.argv):ctypes.windll.user32.MessageBoxW(0,str(msg),'回声 · EchoDesk',16)
 def main():
     import app,requests,re
     if '--validate-asr' in sys.argv:
@@ -19,22 +19,35 @@ def main():
         s.accept_waveform(16000,speech.np.zeros(16000,dtype='float32'));m.decode_stream(s)
         return
     link='http://127.0.0.1:'+str(app.PORT)
+    child=None
+    lock=threading.Lock()
+    store=data.parent/'native-webview'
     def show(*args):
-        for root in ['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA']:
-            exe=Path(os.environ.get(root,''))/'Microsoft/Edge/Application/msedge.exe'
-            if exe.is_file():
-                subprocess.Popen([str(exe),'--app='+link,'--user-data-dir='+str(data.parent/'webview'),'--no-first-run','--no-default-browser-check'])
+        nonlocal child
+        with lock:
+            if child and child.poll() is None:
+                import win32gui,win32process
+                def visit(hwnd,_):
+                    if win32process.GetWindowThreadProcessId(hwnd)[1]==child.pid and win32gui.GetWindowText(hwnd)=='回声 · EchoDesk':
+                        win32gui.ShowWindow(hwnd,9 if win32gui.IsIconic(hwnd) else 5)
+                        try:win32gui.SetForegroundWindow(hwnd)
+                        except Exception:pass
+                win32gui.EnumWindows(visit,None)
                 return
-        webbrowser.open(link)
+            from runtime_paths import ROOT
+            exe=ROOT/('native' if getattr(sys,'frozen',False) else 'build/native')/'EchoDeskWindow.exe'
+            child=subprocess.Popen([str(exe),str(app.PORT),str(store),str(os.getpid())]+
+                (['--test-window'] if '--test-window' in sys.argv else []),cwd=exe.parent)
     try:
         token=re.search('name="session" content="([^"]+)"',requests.get(link,timeout=.9).text)
         if token and requests.get(link+'/api/health',headers={'X-Session':token[1]},timeout=.9).json().get('app')=='EchoDesk':
-            if '--headless' not in sys.argv:show()
+            if '--headless' not in sys.argv:requests.post(link+'/api/activate',headers={'X-Session':token[1]},json={},timeout=3)
             return
     except requests.RequestException:pass
     if '--headless' in sys.argv:
         app.run_server(True)
         return
+    app.show_window=show
     import pystray
     from PIL import Image,ImageDraw
     image=Image.new('RGBA',(64,64),(0,0,0,0))
@@ -52,6 +65,10 @@ def main():
             err('无法启动本地服务，请检查端口和运行日志。'+str(ex))
     threading.Thread(target=serve,daemon=True).start()
     if not event.wait(15):return
+    if '--test-window' in sys.argv:
+        show()
+        if child.wait(timeout=50) or not (store/'native-ready').exists():raise RuntimeError('Native window test failed')
+        return
     def leave(icon,item):
         if app.current:
             icon.notify('请先在会中停止录制，完成整理后再退出。','回声')

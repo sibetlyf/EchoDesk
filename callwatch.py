@@ -26,15 +26,26 @@ RECONNECT=re.compile(r'重连中|重新连接|网络连接中断|reconnecting|tr
 def path_id(path):
     return 'exe-'+hashlib.sha256(os.path.normcase(os.path.abspath(path)).encode()).hexdigest()[:32]
 
+def process_key(name,path):
+    # Reading the executable path of an elevated client may be denied even if its name is visible.
+    name=os.path.basename(name or path or '').casefold()
+    if name and not name.endswith('.exe'):name+='.exe'
+    return name, BY_EXE.get(name)
+
+
 def desktop(all_apps=False):
     user=ct.windll.user32
     processes={}
     for p in psutil.process_iter(['name','exe']):
-        n=(p.info.get('name') or '').lower()
-        if not n or not p.info.get('exe') or p.pid==os.getpid(): continue
-        if not all_apps and n not in BY_EXE: continue
-        path=p.info['exe']
-        key=path_id(path) if all_apps else BY_EXE[n]
+        path=p.info.get('exe') or ''
+        n,builtin=process_key(p.info.get('name'),path)
+        if not n or p.pid==os.getpid():continue
+        if all_apps:
+            if not path and not builtin:continue
+            key=path_id(path) if path else builtin
+        else:
+            if not builtin:continue
+            key=builtin
         processes[p.pid]=(key,n,path)
     groups={}
     for key,n,path in processes.values():
@@ -276,7 +287,10 @@ class Supervisor:
             elif not p:sig='absent'
             else:
                 if k in hints and hints[k] is None:
-                    if k in self.states:states[k]=self.states[k]
+                    if k in self.states and self.states[k]['signal']!='absent':
+                        states[k]=self.states[k]
+                    else:
+                        states[k]=dict(key=k,name=name,signal='running',mode=mode,phase='idle',mid='',custom=False)
                     continue
                 sig=classify(k,windows,hints.get(k,''))
                 if sig=='absent':sig='running'

@@ -62,6 +62,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             action('library')
             p.locator('[data-action=meeting][data-id="'+mid+'"]').first.click()
             action('recordRoom')
+            p.locator('#capture summary').click()
+            p.locator('#capture [name=system]').select_option('')
             p.locator('#capture [name=mic]').select_option('0')
             p.locator('#capture [name=consent]').check()
             action('beginRoom')

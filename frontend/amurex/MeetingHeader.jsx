@@ -16,7 +16,8 @@ export function MeetingHeader({m,links,audio,starting,disconnected}){
                   </span>
  <span>{m.status}</span></div></div>
  <div className="row">
- {window.documentPictureInPicture&&<button data-action="pin" aria-label="置顶小窗"><Pin size={15}/>置顶小窗</button>}
+ <button data-action="agentFlow" className="soft">自主任务</button>
+ {(window.chrome?.webview||window.documentPictureInPicture)&&<button data-action="pin" aria-label="置顶小窗"><Pin size={15}/>置顶小窗</button>}
  {links&&<button data-action="rejoin" disabled={starting} data-id={links.numbered&&m.status==='准备中'?'retry':''}>{starting?'正在入会…':links.numbered?m.status==='准备中'?'重新核对入会':'打开客户端':'打开会议链接'}</button>}
  {m.status==='准备中'?<><button className="primary" data-action="recordRoom">开始录音</button><button data-action="stop">结束会议</button></>:
  recording?<><button disabled={disconnected} data-action={m.status==='录制中'?'pause':'resume'}>{disconnected?'等待重连':m.status==='录制中'?'暂停':'继续'}</button><button data-action="stop" className="primary">结束会议</button></>:

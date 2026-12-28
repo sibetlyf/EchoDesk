@@ -14,21 +14,21 @@ from urllib.parse import urlsplit, parse_qs
 import psutil
 
 APPS = {
-    "wemeet": ("腾讯会议", "wemeetapp.exe", "tencentmeeting.exe", "wemeet.exe"),
+    "wemeet": ("腾讯会议", "wemeet.exe", "wemeetapp.exe", "tencentmeeting.exe", "wemeetlauncher.exe"),
     "cloudvideo": (
         "移动会议",
         "cloudvideo.exe",
-        "ydmeeting.exe",
+        "ydmeeting.exe", "cloudmeeting.exe", "mobilemeeting.exe",
         "chinamobilemeeting.exe",
     ),
     "feishu": (
         "飞书会议",
         "feishu.exe",
         "lark.exe",
-        "feishu-meeting.exe",
+        "feishu-meeting.exe", "feishumeeting.exe", "lark-meeting.exe",
         "larkmeeting.exe",
     ),
-    "dingtalk": ("钉钉会议", "dingtalk.exe", "dingtalk64.exe", "dingtalkmeeting.exe"),
+    "dingtalk": ("钉钉会议", "dingtalk.exe", "dingtalk64.exe", "dingtalkmeeting.exe", "dingtalkmain.exe"),
 }
 HOSTS = {
     "meeting.tencent.com": "wemeet",

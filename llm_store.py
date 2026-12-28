@@ -46,7 +46,11 @@ def pull(name):
                     continue
                 data = json.loads(raw)
                 if data.get("error"):
-                    break
+                    message=str(data['error']).lower()
+                    if 'timeout' in message or 'connect' in message:raise ValueError('模型仓库连接超时，请检查网络，重试可复用已下载分层')
+                    if 'space' in message:raise ValueError('磁盘空间不足')
+                    if 'certificate' in message:raise ValueError('模型仓库证书校验失败，请检查代理或系统时间')
+                    raise ValueError('Ollama 拉取未完成，请检查模型仓库连接或导入离线包')
                 if data.get("status") == "success":
                     publish(status="已安装", ready=True)
                     return
@@ -58,9 +62,7 @@ def pull(name):
                     publish(status="校验中")
         raise ValueError("模型拉取未完成，请重试")
     except Exception as e:
-        publish(
-            status=str(e) if type(e) is ValueError else "下载失败，请检查 Ollama 和网络"
-        )
+        publish(status=str(e) if type(e) is ValueError else "下载失败，请检查 Ollama 和网络",busy=False)
     finally:
         publish(busy=False)
 

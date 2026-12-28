@@ -15,3 +15,9 @@
 - 文档转换用 python-docx、python-pptx、openpyxl、xlrd、olefile、striprtf、pypdf、defusedxml，版本见 requirements-lock.txt。
 - 独立拟声包取自 https://k2-fsa.github.io/sherpa/onnx/tts/zipvoice.html 的 ZipVoice distill INT8 中英权重、vocos_24khz 和 espeak-ng-data 等。未包含示例人物录音。仅限本地评估，外发前需逐项确认语料、声码器、语音数据和再分发条款。
 - 阿里云非实时识别字段依据 https://help.aliyun.com/zh/model-studio/non-realtime-speech-recognition-user-guide 。只导入用户取得的结果文件，不包含百炼凭证。
+
+## 1.10.0 桌面与 Agent 依赖
+
+- DeepSeek Harness，Copyright (c) 2026 DeepSeek，MIT。Python 移植 packages/session-search/session-search-sqlite/src/match.ts 的 matchScore，版本 a27af8b2726eccfcbdbffc1c79b5100248bb81bc。完整许可在 DeepSeek-Harness-LICENSE.txt，随安装包分发。
+- LangGraph 1.3.6，MIT。SoundCard 0.4.6，BSD。具体依赖版本见 requirements-lock.txt。
+- Microsoft.Web.WebView2 SDK 1.0.2210.55 的 WinForms、Core 和 x64 Loader，许可随程序 native/WebView2-LICENSE.txt 分发。系统 WebView2 Runtime 单独提供。

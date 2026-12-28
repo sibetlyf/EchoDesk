@@ -1,6 +1,6 @@
 """Exercise the actual installer in an empty user profile. Always remove our copy."""
 from pathlib import Path
-import hashlib, json, re, subprocess, tempfile, time, winreg
+import hashlib, json, re, subprocess, tempfile, time, winreg, sys
 from upgrade_local import run, root
 
 version=re.search(r'#define AppVersion "([\d.]+)"',(root/'packaging/EchoDesk.iss').read_text('utf-8-sig'))[1]
@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as folder:
         assert (target/'unins000.exe').is_file()
         for name,h in files.items():assert digest(target/name)==h,name
         print('PASS Inno Setup custom path, registration and',len(files),'hashes',flush=True)
+        subprocess.run([sys.executable,'-X','utf8',root/'tests/native_window.py',target/'EchoDesk.exe'],check=True,timeout=80)
         with run(target/'EchoDesk.exe',str(data)) as api:
             note=api('notes',dict(title='测试记录',body='独立数据'))
         (target/'_internal/UserGuide.md').unlink()
