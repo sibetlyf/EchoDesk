@@ -194,4 +194,4 @@ def cards(c,mid,key=None):
         t.old_text,t.old_owner,t.old_due,t.new_owner,t.new_due,t.applied from signal_cards s join lines l on l.id=s.line left join schedule_change p on p.card=s.id
         left join task_changes t on t.card=s.id left join calendar e on e.id=s.event left join library b on b.nid=s.note
         where (?='' or s.mid=?) and (? is null or s.id=?) and s.hidden=0 and (s.kind!='资料' or (? and b.nid is not null))
-        and (s.kind!='日程' or e.state='会议提及') order by s.id desc limit 40""",(mid,mid,key,key,cfg['knowledge'] and cfg['recall']))]
+        and (s.kind!='日程' or e.state='会议提及') order by (select rowid from meetings where id=s.mid) desc,l.start desc,l.id desc,s.id desc limit 40""",(mid,mid,key,key,cfg['knowledge'] and cfg['recall']))]

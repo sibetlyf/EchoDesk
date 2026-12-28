@@ -606,6 +606,7 @@ async function reviewUI(mid){
  api.popup('全轨复核与认人','<div class="row between"><span class="tag">'+esc((r?.source||'本机')+' · '+(r?.phase||'尚未复核'))+'</span>'+b('刷新','review12',mid,'link')+'</div><p>'+esc(r?.detail||'重新读取全部已保存音轨，按发言时间重新分段和转写。不会将整场录音上传到云端。')+'</p>'+
  (busy?'<progress max="100" value="'+r.progress+'"></progress>':'<div class="row">'+b('本机重新复核','rerun12',mid,'soft')+(r?.phase==='待核对'&&newer.length?b('核对后采用候选稿','adopt12',mid,'primary'):'')+'</div>')+
  '<div class="row">'+names.slice(0,18).map(n=>'<small class="tag">'+esc(n)+' · '+source.filter(v=>v.speaker===n).length+' 段</small>').join('')+'</div>'+
+ (!busy&&data.tracks.length?b('按说话人提取声纹','groupVoice','','soft'):'')+
  (!busy&&data.lines.length?'<details><summary>纠正姓名 · 只影响本场，不登记声纹</summary><select id="sentence12" aria-label="选择原话">'+data.lines.map(v=>opt(v.id,label(v)+'　'+v.text.slice(0,45))).join('')+'</select><div class="row"><input class="fill11" id="person12" placeholder="姓名">'+b('确认标注','fix12',mid,'soft')+'</div><label class="row"><input id="group12" type="checkbox">同时修改同一音轨中相同匿名编号的发言</label></details>':'')+
  (!busy?'<details><summary>导入阿里云非实时识别结果</summary><p>选择对应的单声音轨和百炼返回的 JSON 文件。编号仅用于本次分组，姓名来自本机已授权声纹。请先对齐起始时间。</p><select id="aliTrack" aria-label="源音轨">'+data.tracks.map(t=>opt(t,track(t))).join('')+'</select><input type="file" accept=".json" id="aliResult"><small>读取 transcripts → sentences 的毫秒时间戳及 speaker_id。支持逐轨导入。</small></details>':'')+
  '<div id="readModes" class="row"></div><div id="readLines"></div>')

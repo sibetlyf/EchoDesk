@@ -442,10 +442,12 @@ class Agent:
     def publish(self, c, mid, body):
         title = c.execute("select title from meetings where id=?", (mid,)).fetchone()[0]
         items = c.execute(
-            """select i.* from items i join lines l on i.line=l.id
+            """select i.*,l.start,i.id in (select id from human_items) edited from items i join lines l on i.line=l.id
             where l.m=? and i.state!='已忽略' order by l.start,l.id""",
             (mid,),
         ).fetchall()
+        import focus_items
+        items=focus_items.select(items)
         details = [
             f"[{i['line']}] {i['kind']} · {i['text']} "
             + " ".join(x for x in (i["owner"], i["due"]) if x)

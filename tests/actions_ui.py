@@ -88,5 +88,17 @@ with ThreadingHTTPServer(('127.0.0.1',0),Models) as server,tempfile.TemporaryDir
     expect(p.locator('.archiveCard')).to_have_count(0)
     assert not api('state')['meetings'] and not errors,errors
     print('PASS MCP task, confirmed deletion and cancel')
+    mid=api('join',dict(title='摘要验收',url=''))['id']
+    content='\n'.join([f'周宁：我负责周五提交第{i}版文档。' for i in range(18)]+[f'方圆：第{i}号接口故障。' for i in range(18)])
+    api('room/'+mid+'/line',dict(text=content))
+    p.reload()
+    nav('board')
+    expect(p.locator('[data-action=edit]')).to_have_count(8)
+    click('expandItems')
+    expect(p.locator('[data-action=edit]')).to_have_count(36)
+    click('expandItems')
+    expect(p.locator('[data-action=edit]')).to_have_count(8)
+    assert not errors,errors
+    print('PASS 36 source items -> 8 highlights -> expand and collapse')
     b.close()
     server.shutdown()

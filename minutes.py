@@ -155,9 +155,16 @@ def assemble(c,mid,lines,cfg,draft,history):
     from analysis_engine import terms
     titles=headings(cfg)
     if not cfg.get('recall',True):history=[]
-    tasks=list(c.execute("""select i.*,l.id ref from items i join lines l on i.line=l.id where l.m=? and i.state!='已忽略'
+    tasks=list(c.execute("""select i.*,l.id ref,l.start,i.id in (select id from human_items) edited from items i join lines l on i.line=l.id where l.m=? and i.state!='已忽略'
         order by l.start,l.id""",(mid,)))
+    import focus_items
     actions=assignments(c,mid,cfg.get('recall',True))
+    total_actions=len(actions)
+    tasks=focus_items.select(tasks)
+    actions=focus_items.select(actions)
+    def overflow():
+        extra=total_actions-len(actions)
+        return f'\n\n另有 {extra} 条行动项，可在工作台查看。' if extra else ''
     ids={x['id']:x for x in lines}
     proposed=[int(x) for x in re.findall(r'\[(\d{1,12})\]',draft)]
     ordered=list(dict.fromkeys([x for x in proposed if x in ids]+[i['ref'] for i in tasks]+list(ids)))
@@ -247,11 +254,16 @@ def assemble(c,mid,lines,cfg,draft,history):
                 if progress(text) or (not re.search(r'预计|计划|目标|如果|是否|[？?]',text) and
                     re.search(r'正在推进|进展顺利|进度落后|已交|延期了|已延期|已启动|已上线|已暂停|已发|通过验收|验收通过|已验收|尚未完成|未完成',text)):
                     matches.append(i)
-            matches.sort(key=lambda i:(ids[i]['start'],i))
+            # Retain the latest report for each linked task, even for late ASR results.
+            targets={r[0]:r[1] for r in c.execute("select line,target from signal_cards where mid=? and kind='任务进度' and hidden=0 and target is not null",(mid,))}
+            latest={}
+            for i in sorted(matches,key=lambda i:(ids[i]['start'],i)):
+                latest[('task',targets[i]) if i in targets else ('text',ids[i]['text'])]=i
+            matches=sorted(matches if cfg['format']=='custom' else latest.values(),key=lambda i:(ids[i]['start'],i))[-5:]
             return render(title,matches) or '\n'.join(quote(i) for i in matches) or '未提及明确进度。'
         elif re.search(r'任务|行动|待办|下一步|计划|分工|跟进',title):
             selected.update(i for r in actions for i in r['refs'] if i in ids)
-            return render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。'
+            return (render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。')+overflow()
         else:
             # Round-robin across the call prevents the first chunk from using
             # every slot. Model-selected evidence still leads within each window.
@@ -282,7 +294,7 @@ def assemble(c,mid,lines,cfg,draft,history):
     body='\n\n'.join('## '+title+'\n\n'+block(title) for title in titles)
     if history and cfg['format']!='custom' and not any('历史' in t for t in titles):
         body+='\n\n**历史参考 · 非本场决议**\n\n'+references(history).replace('\n','\n\n')
-    audit={'headings':titles,'taskCount':len(actions),'progressCount':sum(bool(r['progress']) for r in actions),'total':len(lines),'quoted':sorted(selected),'badRefs':len(set(proposed)-set(ids)),
+    audit={'headings':titles,'taskCount':total_actions,'shownTasks':len(actions),'progressCount':sum(bool(r['progress']) for r in actions),'total':len(lines),'quoted':sorted(selected),'badRefs':len(set(proposed)-set(ids)),
            'unresolved':sum(t['kind']=='待办' and not(t['owner'] and t['due']) for t in tasks),
            'history':len(history),'mode':'原文提取' if not draft else '模型选句 · 原文核验'}
     return body,audit

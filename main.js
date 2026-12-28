@@ -113,15 +113,24 @@ function popup(title,content){
  dialog.innerHTML='<div class="row between"><h2>'+title+'</h2>'+button('关闭','close','','link')+'</div>'+content+'<p id="message" class="warn" role="status"></p>'
  if(!dialog.open)dialog.showModal()
 }
+let expandedItems=''
 function listItems(items){
- return items.map(i=>'<article><div class="row between"><span class="tag">'+i.kind+'</span><small>'+i.state+'</small></div><p>'+escapeText(i.text)+'</p>'+
+ const context=page==='meeting'?mid:'board-'+filter
+ const limited=page==='meeting'||filter!=='已完成'&&filter!=='已忽略'
+ const focus=items.filter(i=>i.focus!==false)
+ const top=limited?focus.slice(0,page==='meeting'?14:15):items
+ const more=items.length-top.length
+ const open=expandedItems===context
+ const toggle=more?button(open?'收起其他事项':'展开其余 '+more+' 条','expandItems',context,'soft'):''
+ if(!open)items=top
+ return toggle+items.map(i=>'<article><div class="row between"><span class="tag">'+i.kind+'</span><small>'+i.state+'</small></div><p>'+escapeText(i.text)+'</p>'+
  (i.progress?'<p class="tag">会议提及 · '+escapeText(i.progress)+'</p>':'')+(i.kind==='待办'?'<p class="muted">'+escapeText(i.owner||'负责人待定')+' · '+escapeText(i.due||'期限待定')+'</p>':'')+
- '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button('期限变更 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+(i.kind==='待办'?button('任务轨迹','trail14',i.id,'link'):'')+button('编辑','edit',i.id)+
+ '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button(i.kind==='待办'?'期限变更 ↗':'更新依据 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+(i.kind==='待办'?button('任务轨迹','trail14',i.id,'link'):'')+button('编辑','edit',i.id)+
  (i.state==='待核对'?button('确认','confirm',i.id,'primary'):i.kind==='待办'&&i.state!=='已忽略'?button(i.state==='已完成'?'重新打开':'完成','done',i.id):'')+'</div></div></article>').join('')
 }
 function board(){
  const items=state.items.filter(i=>filter==='已忽略'?i.state==='已忽略':i.state!=='已忽略'&&(filter==='全部'||i.kind===filter||i.state===filter))
- return heading('工作台',state.meetings.length+' 场会议 · '+state.items.filter(i=>i.state==='待核对').length+' 条待核对',button('导入会议','new','','primary'))+
+ return heading('工作台',state.meetings.length+' 场会议 · '+state.items.filter(i=>i.focus!==false&&i.state==='待核对').length+' 条重点待核对',button('导入会议','new','','primary'))+
  '<div class="row tabs">'+['全部',...kinds,'已完成','已忽略'].map(t=>button(t,'filter',t,filter===t?'selected':'')).join('')+'</div>'+
  signalView(4)+'<div class="split"><section>'+(listItems(items)||empty('暂无条目。新建会议后，提取结果会自动出现在这里。'))+'</section><section><h2>最近会议</h2>'+libraryCards(state.meetings.slice(0,5))+'</section></div>'
 }
@@ -188,6 +197,7 @@ function voiceActions(meeting=false){
  (!ready?button('安装声纹组件','voiceModels','','primary'):'')+
  button('录制或上传声纹','enroll','',ready?'primary':'soft')+button('比对声音','compare')+
  (meeting?button('查看声纹库','voiceLibrary'):'')+
+ (meeting&&!busy(current())?button('按说话人提取声纹','groupVoice','','primary'):'')+
  (audio&&!busy(current())?button('从本场发言保存','voiceLines','','soft'):'')+
  (audio&&current().status==='已整理'&&state.voices.length?button('重识别本场','rematch'):'')+
  '</div>'+(meeting&&busy(current())?'<small>录音结束后，可从逐字稿提取单人发言。会中请勿朗读注册台词。</small>':'')+'</article>'
@@ -367,7 +377,12 @@ async function saveConfig(test){
  }catch(e){if($('connection'))$('connection').textContent=e.message}
 }
 function signalView(limit=3){
- const cards=state.signals||[]
+ const seen=new Set()
+ const cards=(state.signals||[]).filter(s=>{
+  if(s.kind!=='任务进度'||!s.target)return true
+  if(seen.has(s.target))return false
+  seen.add(s.target);return true
+ })
  if(!cards.length)return ''
  return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.kind==='任务调整'?'核对调整':s.kind==='已调整任务'?'查看轨迹':s.note?'打开原文':s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
 }
@@ -375,8 +390,8 @@ function roomPanel(){
  const m=current()
  const report=state.reports.find(r=>r.mid===mid)
  const linked=state.notes.filter(n=>n.meeting===mid)
- const tasks=state.items.filter(i=>i.m===mid&&i.kind==='待办'&&i.state==='待核对')
- const liveFacts=state.items.filter(i=>i.m===mid&&!['已完成','已忽略'].includes(i.state))
+ const tasks=state.items.filter(i=>i.focus!==false&&i.m===mid&&i.kind==='待办'&&i.state==='待核对')
+ const liveFacts=state.items.filter(i=>i.focus!==false&&i.m===mid&&!['已完成','已忽略'].includes(i.state))
  const brief=['决议','风险与未决','待办','关键信息'].map(kind=>{
   const entries=liveFacts.filter(x=>x.kind===kind)
   if(!entries.length)return ''
@@ -384,7 +399,7 @@ function roomPanel(){
  }).join('')
  const latest=state.suggestions?.[0]
  const missing=tasks.filter(t=>!t.due||!t.owner)
- const prompts=missing.map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
+ const prompts=missing.slice(0,3).map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
  return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
  (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
  signalView()+ (latest&&!state.paused?replyCard(latest,mid):'')+
@@ -687,6 +702,38 @@ function exportMeeting(){
  link.click()
  setTimeout(()=>URL.revokeObjectURL(link.href),10000)
 }
+async function speakerGroups(){
+ const room=mid
+ const {groups}=await json('speaker-groups/'+room)
+ if(mid!==room||!dialog.open)return
+ if(!groups.length)return notify('未找到清晰的分组发言。请开启多人分离并执行全轨复核，或单独录制声纹。')
+ popup('按说话人提取声纹','<p>使用最近一次复核分组或当前逐字稿。先试听，勾选同一人清晰独讲的片段。每组最多列出 8 段，单段最多取前 12 秒。</p><label>发言人<select id="groupId">'+groups.map(g=>option(g.id,({mic:'麦克风',system:'系统声',file:'录音文件'}[g.track])+' · '+g.label+' · '+g.clips.length+' 段',groups[0].id)).join('')+'</select></label><div id="groupClips"></div><audio id="preview" controls hidden></audio><label>保存为<input id="groupName" maxlength="50" placeholder="填写真实姓名"></label><label><input id="groupConsent" type="checkbox">已获本人授权在本机保存声纹</label>'+button('提取并加入声纹库','groupSave','','primary'))
+ const picker=$('groupId'),player=$('preview')
+ picker.onchange=()=>{
+  player.pause();player.hidden=true
+  if(player.src)URL.revokeObjectURL(player.src)
+  $('groupConsent').checked=false;$('groupName').value='';$('message').textContent=''
+  const g=groups.find(x=>x.id===picker.value)
+  $('groupClips').innerHTML=g.clips.map((x,i)=>'<div class="row"><label class="fill11"><input type="checkbox" value="'+i+'">'+clock(x.start)+' · '+escapeText(x.text)+'</label>'+button('试听','groupPlay',i,'link')+'</div>').join('')
+ }
+ picker.onchange()
+}
+async function groupAction(action,id){
+ const group=$('groupId').value,player=$('preview'),url='speaker-groups/'+mid
+ if(action==='groupPlay'){
+  const clip=await (await api(url,{op:'preview',group,indices:[Number(id)]})).blob()
+  if(!player.isConnected||!dialog.open||$('groupId').value!==group)return
+  if(player.src)URL.revokeObjectURL(player.src)
+  player.src=URL.createObjectURL(clip);player.hidden=false;return player.play()
+ }
+ const indices=Array.from($('groupClips').querySelectorAll('input:checked'),x=>Number(x.value))
+ if(!indices.length)return notify('请先勾选同一人的清晰发言')
+ const result=await json(url,{op:'save',group,indices,name:$('groupName').value.trim(),consent:$('groupConsent').checked})
+ player.pause();if(player.src)URL.revokeObjectURL(player.src)
+ await refresh()
+ if(!player.isConnected||!dialog.open)return
+ popup('声纹已加入本机库','<p>'+escapeText(result.name)+' · 从 '+result.count+' 段中保存 1 份代表声纹，跳过 '+result.skipped+' 段。请重新复核后再采用新的姓名。</p>'+button('继续登记其他人','groupVoice','','primary')+button('完成','close'))
+}
 function voiceDialog(mode,line=''){
  voiceFile=null
  popup(['dictate','voiceAsk'].includes(mode)?'语音输入':mode==='compare'?'声纹比对':'注册声纹',
@@ -939,7 +986,8 @@ async function act(action,id,b){
  if(action==='close')return dialog.close()
  if(action==='new')return createDialog()
  if(action==='create')return create()
- if(action==='filter'){filter=id;render();return}
+ if(action==='expandItems'){expandedItems=expandedItems===id?'':id;if(page==='meeting')updateMeeting();else render();return}
+ if(action==='filter'){expandedItems='';filter=id;render();return}
  if(action==='rematch'){
   if(!confirm('按当前声纹库重新匹配本场全部发言？已核对的待办保持原负责人。'))return
   if(dialog.open)dialog.close()
@@ -1007,7 +1055,9 @@ async function act(action,id,b){
  if(action==='voiceLibrary'){dialog.close();return go('voice')}
  if(action==='voiceModels'){dialog.close();if(page!=='settings')await go('settings');switchConfig('3');$('packs12')?.scrollIntoView({block:'center'});return}
  if(action==='voiceLines'){dialog.close();showPane('transcript');return notify('找到单人发言，先回放，再点击「提取并保存声纹」。')}
- if(['extract','enroll','compare'].includes(action)&&!state.speakerReady)return popup('安装声纹组件','<p>识别和保存需要本地声纹模型。进入本地模型库安装「声纹与分离」后再试。</p>'+button('打开本地模型库','voiceModels','','primary'))
+ if(['extract','enroll','compare','groupVoice'].includes(action)&&!state.speakerReady)return popup('安装声纹组件','<p>识别和保存需要本地声纹模型。进入本地模型库安装「声纹与分离」后再试。</p>'+button('打开本地模型库','voiceModels','','primary'))
+ if(action==='groupVoice')return speakerGroups()
+ if(action==='groupPlay'||action==='groupSave')return groupAction(action,id)
  if(action==='extract')return voiceDialog('enroll',id)
  if(['enroll','compare','dictate'].includes(action))return voiceDialog(action)
  if(action==='record')return record(b)
@@ -1024,7 +1074,7 @@ async function act(action,id,b){
 }
 dialog.addEventListener('close',()=>{
  stopRecord(false)
- if($('preview'))URL.revokeObjectURL($('preview').src)
+ if($('preview')){$('preview').pause();URL.revokeObjectURL($('preview').src)}
  voiceFile=null
 })
 document.addEventListener('click',async e=>{

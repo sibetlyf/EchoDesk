@@ -155,7 +155,7 @@ def related_action(c, mid, line, speaker, text, due):
         """
         select i.* from items i join lines l on l.id=i.line
         where l.m=? and i.kind='待办' and i.owner=? and i.state='待核对'
-          and l.id<? and l.id in (select id from lines where m=? and id<? order by id desc limit 8)
+          and i.id not in (select id from human_items) and l.id<? and l.id in (select id from lines where m=? and id<? order by id desc limit 8)
     """,
         (mid, speaker, line, mid, line),
     ).fetchall()
@@ -170,8 +170,17 @@ def related_action(c, mid, line, speaker, text, due):
             )
         )
 
+    def subject(value):
+        value=TIME.sub('',CLOCK.sub('',value)).replace(speaker,'')
+        return re.sub(VERB+r'|改到|改为|调整到|改成|推迟到|截止日期|时间|期限|我来|我会|我|之前|[前的从，。\s]','',value)
     shared = keywords(text)
-    matches = [item for item in latest if keywords(item["text"]) & shared]
+    topic=subject(text)
+    def same(item):
+        if not keywords(item['text']) & shared:return False
+        prior=subject(item['text'])
+        # A shared generic suffix (e.g. 测试报告) cannot establish project identity.
+        return len(prior)>=2 and len(topic)>=2 and (prior in topic or topic in prior)
+    matches = [item for item in latest if same(item)]
     if len(matches) != 1:
         return False
     item = matches[0]

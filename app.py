@@ -17,7 +17,7 @@ from analysis_engine import facts, search, related_action
 import engine
 import sync_state
 import copilot, personal_voice, io, review, json, hashlib, radar
-import cloud_audio,meeting_stream
+import cloud_audio,meeting_stream,focus_items,voice_groups
 import model_store
 import llm_store
 import desktop_voice
@@ -191,10 +191,7 @@ def add_line(
                 and kind == "待办"
             ):
                 continue
-            c.execute(
-                "insert or ignore into items(line,kind,text,owner,due) values(?,?,?,?,?)",
-                (key, kind, content, owner, due),
-            )
+            focus_items.put(c,mid,key,kind,content,owner,due)
         if replace_id is not None:
             c.execute("delete from signal_cards where line=? and hidden=0",(key,))
         phase=c.execute("select status from meetings where id=?",(mid,)).fetchone()[0]
@@ -801,7 +798,7 @@ def list_devices():
         return jsonify(devices())
 
 
-ITEMS = """select i.*,l.m,l.start,l.track,m.title,
+ITEMS = """select i.*,l.m,l.start,l.track,m.title,i.id in (select id from human_items) edited,
              (select sc.value from signal_cards sc join lines src on src.id=sc.line
                 join meetings source on source.id=src.m where sc.target=i.id and sc.kind='任务进度' and sc.hidden=0
                 order by source.rowid desc,src.start desc,src.id desc,sc.id desc limit 1) progress from items i
@@ -911,7 +908,7 @@ def state():
             else {},
             meetings=None if not cursor.dirty('meetings') else rows(c, "select * from meetings order by rowid desc"),
             **cursor.transcript(c,mid),
-            items=None if not cursor.dirty('items') else rows(c, ITEMS + "order by i.id desc"),
+            items=None if not cursor.dirty('items') else focus_items.mark(rows(c, ITEMS + "order by i.id desc")),
             voices=None if not cursor.dirty('voices') else rows(c, "select id,name,created from voices order by id desc"),
             streamStatus=getattr(cap,'network',{}).copy() if cap and cap.mid==mid else {},
             levels=cap.levels.copy() if cap and cap.mid == mid else {},
@@ -1230,6 +1227,44 @@ def signal_action(key):
 @app.get("/api/audio/<mid>/<track>")
 def play(mid, track):
     return send_file(audio_path(mid, track), mimetype="audio/wav")
+
+
+@app.route('/api/speaker-groups/<mid>',methods=['GET','POST'])
+def speaker_groups(mid):
+    with db() as c:
+        groups=voice_groups.candidates(c,mid,audio_path)
+        if request.method=='GET':return jsonify(groups=list(groups.values()))
+        d=request.json
+        group=groups.get(d.get('group'))
+        if not group:raise ValueError('会议分组已变化，请重新打开')
+        threshold=engine.settings(c)['threshold']
+    indices=d.get('indices')
+    if not isinstance(indices,list) or not 1<=len(indices)<=8 or not all(
+            type(i)==int and 0<=i<len(group['clips']) for i in indices) or len(set(indices))!=len(indices):
+        raise ValueError('请选择有效的发言片段')
+    clips=[group['clips'][i] for i in indices]
+    path=audio_path(mid,group['track'])
+    if d.get('op')=='preview':
+        buf=io.BytesIO()
+        sf.write(buf,voice_groups.read(path,clips[0]),RATE,format='WAV')
+        buf.seek(0)
+        response=send_file(buf,mimetype='audio/wav')
+        response.headers['Cache-Control']='no-store'
+        return response
+    name=str(d.get('name') or '').strip()
+    if d.get('op')!='save' or d.get('consent') is not True or not 1<=len(name)<=50:
+        raise ValueError('请填写姓名并确认本人已授权')
+    if not (model_store.BASE/'speaker.onnx').is_file():raise ValueError('请先安装声纹与分离组件')
+    vector,count=voice_groups.extract(path,clips,threshold)
+    with db() as c:
+        c.execute('begin immediate')
+        if group['id'] not in voice_groups.candidates(c,mid,audio_path):raise ValueError('样本已变化，请重新选择')
+        known=profiles(c)
+        if any(r['vector']==vector.tobytes() for r in known):raise ValueError('这份声纹样本已注册')
+        match,score=identify(vector,known,threshold)
+        if match and match!=name:raise ValueError('与已保存的其他姓名匹配，请复核后再登记')
+        c.execute('insert into voices(name,space,vector) values(?,?,?)',(name,SPACE,seal_voice(vector.tobytes())))
+    return jsonify(name=name,count=count,skipped=len(clips)-count)
 
 
 @app.post("/api/voice")
