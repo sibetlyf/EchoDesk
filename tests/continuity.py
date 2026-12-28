@@ -88,8 +88,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             elapsed=time.monotonic()-start
             assert app.current is cap and not cap.paused.is_set()
             eventually(lambda:device.offset>=len(audio)+16000,22)
-            signal('ended')
-            eventually(lambda:app.current is None)
+            # Client process remains alive in the tray with no meeting window.
+            hidden=windows['wemeet']['windows']
+            windows['wemeet']['windows']=[]
+            app.watch.rescan.set()
+            eventually(lambda:app.current is None,18)
+            assert proc.poll() is None and app.watch.states['wemeet']['signal']=='running'
+            print('PASS automatic stop with a resident process and no meeting window')
             with app.db() as c:
                 meetings=c.execute('select id,status,note from meetings').fetchall()
                 text=''.join(v[0] for v in c.execute('select text from lines where m=? order by start',(mid,)))
@@ -102,6 +107,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             with app.db() as c:
                 choices=[assistant_tools.prepare(c,'场次 '+str(i),'echo-room:wemeet:'+str(123456700+i),True) for i in range(2)]
             signal('waiting')
+            windows['wemeet']['windows']=hidden
+            app.watch.rescan.set()
             eventually(lambda:app.watch.states['wemeet']['signal']=='waiting' and app.watch.states['wemeet']['phase']=='idle')
             signal('live')
             eventually(lambda:app.watch.states['wemeet']['signal']=='live' and app.watch.states['wemeet']['phase']=='active')
@@ -125,8 +132,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 action('beginRoom')
                 expect(p.get_by_text('仅录音 ·',exact=False).first).to_be_visible()
                 eventually(lambda:device.offset>=len(audio)+16000,22)
-                signal('ended')
-                eventually(lambda:app.current is None)
+                signal('lobby')
+                eventually(lambda:app.current is None,10)
+                assert proc.poll() is None and app.watch.states['wemeet']['signal']=='lobby'
+                print('PASS auto stop while client stayed open on lobby')
                 assert app.audio_path(choices[0],'mic').stat().st_size>len(audio)
                 expect(p.locator('[data-action=resumeFile]')).to_be_visible()
             action('resumeFile')

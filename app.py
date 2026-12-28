@@ -3,6 +3,7 @@
 from speech import (
     ROOT,
     RATE,
+    RecognitionGain,
     detector,
     embedding,
     identify,
@@ -275,7 +276,7 @@ def process_file(mid, tracks):
                     ).fetchone()[0]
                 src.seek(min(offset, len(src)))
                 for block in src.blocks(60 * RATE, dtype="float32"):
-                    for start, chunk in segments(block):
+                    for start, chunk in segments(block,enhance=cfg.get('farGain') and not cfg.get('cloudAudio') and not cfg['asr'].startswith('whisper-')):
                         decode(mid, track, start + offset, chunk, bank, cfg)
                     offset += len(block)
         status(mid, "已整理")
@@ -442,6 +443,8 @@ class Capture:
     def read_loop(self,stream,track,rate,channels):
         from collections import deque
         window=deque(maxlen=20)
+        enhance=self.cfg.get('farGain') and not self.cfg.get('cloudAudio') and not self.cfg.get('asr','').startswith('whisper-')
+        gain=RecognitionGain()
         vad = self.new_detector()
         base = 0
         was_paused = False
@@ -495,7 +498,7 @@ class Capture:
                     if output.tell()//RATE!=(output.tell()-len(samples))//RATE:output.flush()
                     self.frames[track] = output.tell()
                     if self.record_only:continue
-                    vad.accept_waveform(samples)
+                    vad.accept_waveform(gain.apply(samples) if enhance else samples)
                     self.enqueue(vad, track, base, False)
                     if not self.cfg.get("cloudAudio") and vad.is_speech_detected() and self.work.empty() and partial_due(
                         output.tell(),len(samples),output.tell()-base-vad.current_segment.start):
@@ -929,6 +932,7 @@ def create():
             threading.Thread(
                 target=process_file, args=(mid, ["file"]), daemon=True
             ).start()
+    if mode == "live":watch.follow_unique(mid)
     if mode == "text" and agent_enabled:
         agent.schedule(mid)
     return jsonify(id=mid)
@@ -1564,6 +1568,7 @@ def room_record(mid):
             source=c.execute('select url from rooms where mid=?',(mid,)).fetchone()
         if source:watch_key=native.parse(source[0])[0]
     if watch_key:watch.follow(watch_key,mid)
+    else:watch.follow_unique(mid)
     return jsonify(ok=True)
 
 

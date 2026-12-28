@@ -149,3 +149,37 @@ class Continuity(unittest.TestCase):
         auto_join.attempt(page,page.url,update,active=Mock(side_effect=[True,False]))
         page.evaluate.assert_called_once()
         update.assert_called_once_with('已提交加入请求')
+
+class BackgroundExit(unittest.TestCase):
+    def test_process_resident(self):
+        for signal,seconds in [('running',10),('lobby',3)]:
+            life=callwatch.Life()
+            for i,s in enumerate(['live','live',signal,signal]):life.step(s,i)
+            self.assertEqual(life.step(signal,2+seconds-.1),'')
+            self.assertEqual(life.step(signal,2+seconds),'finish')
+            self.assertEqual(life.step(signal,5+seconds),'')
+    def test_network_and_transient(self):
+        life=callwatch.Life()
+        for t,s in enumerate(['live','live','reconnect','running','running']):life.step(s,t)
+        self.assertEqual(life.step('running',24),'')
+        life.step('live',25)
+        self.assertEqual(life.step('live',26),'resume')
+        self.assertEqual(life.step('running',27),'suspend')
+        life.step('live',28)
+        self.assertEqual(life.step('live',29),'resume')
+    def test_unique_binding(self):
+        w=callwatch.Supervisor(None,None,None,lambda:'rec')
+        w.config=lambda:({},90)
+        w.lives={key:callwatch.Life(phase='active',last='live',count=3) for key in ('wemeet','dingtalk')}
+        w.follow_unique('rec')
+        self.assertFalse(w.bindings)
+        w.lives.pop('dingtalk')
+        w.follow_unique('rec')
+        self.assertEqual(w.bindings,{'wemeet':'rec'})
+
+    def test_custom_hidden(self):
+        w=callwatch.Supervisor(None,None,None,lambda:None)
+        w.config=lambda:({'custom':{'mode':'ask','name':'App'}},90)
+        with patch.object(callwatch,'desktop',return_value={'custom':dict(windows=[])}):
+            w.scan();w.scan()
+        self.assertEqual(w.states['custom']['phase'],'idle')

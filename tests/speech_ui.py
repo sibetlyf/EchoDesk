@@ -41,6 +41,8 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     def field(name):return p.locator(f'#config [name="{name}"]')
     p.locator('#navigation [data-action=settings]').click()
     p.locator('.configTabs [data-id="1"]').click()
+    assert not field('farGain').is_checked()
+    field('farGain').check()
     for prefix,path in [('audio','asr'),('tts','tts')]:
         p.select_option('#'+prefix+'Service','aliyun')
         assert field(prefix+'URL').input_value().startswith('wss://')
@@ -53,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
         assert resp.value.ok,resp.value.text()
         if name=='ttsTest':expect(p.locator('#ttsSample')).to_be_visible()
     state=api('state')
+    assert state['settings']['farGain'] is True
     assert state['audioReady'] and state['settings']['cloudTTS'] and '-test-only' not in str(state)
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(4) as pool:

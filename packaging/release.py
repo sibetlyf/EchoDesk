@@ -29,7 +29,7 @@ assert offline==(rel/'UserGuide.html').read_text('utf-8-sig')
 assert files['_internal/guide.js']==sha('docs/guide.js')
 assert verify(rel/'optional')==5
 docs=['RELEASE.md','TESTS.md','THIRD_PARTY.md','UserGuide.md','UserGuide.html','README.md']
-pics=['docs/'+p.name for p in Path('docs').glob('*.png')]
+pics=['docs/'+p.name for p in Path('docs').glob('*.png')]+['docs/meeting-benchmark.md','docs/meeting-results.csv']
 (rel/'docs').mkdir(exist_ok=True)
 for name in docs+pics:
     if name=='UserGuide.html':continue

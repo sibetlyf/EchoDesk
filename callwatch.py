@@ -98,6 +98,7 @@ def classify(key,windows,hint=''):
     if hint=='reconnect' or any(RECONNECT.search(t) for _,_,t in windows):return 'reconnect'
     if hint=='waiting':return 'waiting'
     if hint=='preview':return 'running'
+    if hint=='lobby':return 'lobby'
     if hint=='ended' or any(END.search(t) for _,_,t in windows):return 'ended'
     if hint=='live' or any(cl in CLASSES.get(key,()) for _,cl,_ in windows):return 'live'
     if any(TITLE.search(t) for _,_,t in windows):return 'possible'
@@ -113,21 +114,35 @@ class Life:
     ended_cleanly:bool=False
     notice:str=''
     label:str=''
+    stable_since:float=0
+    reconnecting:bool=False
+
+    def deadline(self):
+        end=self.since+self.grace
+        if self.reconnecting:return end
+        if self.last=='lobby':return min(end,self.stable_since+3)
+        if self.last=='running':return min(end,self.stable_since+10)
+        return end
+
     def step(self,signal,now):
+        if signal!=self.last:self.stable_since=now
         self.count=self.count+1 if signal==self.last else 1
         self.last=signal
         if self.phase=='blocked':
-            if (signal in ('absent','running','ended') and self.count>=3) or (self.ended_cleanly and signal=='waiting' and self.count>=2):
+            if (signal in ('absent','running','ended','lobby') and self.count>=3) or (self.ended_cleanly and signal=='waiting' and self.count>=2):
                 self.phase='idle'
                 self.ended_cleanly=False
             return ''
         if self.phase=='idle' and signal=='live' and self.count>=2:
             self.phase='active';return 'start'
         if self.phase=='active' and signal!='live':
+            self.reconnecting=signal in ('reconnect','waiting')
             self.since=now;self.phase='gap';return 'suspend'
         if self.phase=='gap':
-            if (signal=='ended' and self.count>=2) or now-self.since>=self.grace:
-                self.ended_cleanly=signal=='ended' and self.count>=2
+            if signal in ('reconnect','waiting'):self.reconnecting=True
+            returned=signal in ('running','lobby') and not self.reconnecting and self.count>=3 and now>=self.deadline()
+            if (signal=='ended' and self.count>=2) or returned or now-self.since>=self.grace:
+                self.ended_cleanly=returned or signal=='ended' and self.count>=2
                 self.phase='blocked';return 'finish'
             if signal=='live' and self.count>=2:
                 self.phase='active';return 'resume'
@@ -148,6 +163,7 @@ class Supervisor:
         self.db,self.begin,self.control,self.current=db,begin,control,current
         self.lives={};self.bindings={};self.states={};self.lock=threading.RLock()
         self.pending={}
+        self.call_handles={}
         self.inflight={}
         self.stop=threading.Event()
         self.rescan=threading.Event()
@@ -185,6 +201,11 @@ class Supervisor:
             else:self.lives.pop(key,None)
             self.generation+=1
             self.rescan.set()
+    def follow_unique(self,mid):
+        with self.lock:
+            keys=[k for k,v in self.lives.items() if k in APPS and v.phase=='active' and v.last=='live' and v.count>=2 and k not in self.bindings]
+            if len(keys)==1:self.follow(keys[0],mid)
+
     def follow(self,key,mid):
         """A recording started by the user may precede the client's live controls."""
         with self.lock:
@@ -207,8 +228,8 @@ class Supervisor:
             for key,m in self.bindings.items():
                 if mid!=m:continue
                 life=self.lives[key]
-                left=max(0,int(life.grace-(time.monotonic()-life.since)+.999)) if life.phase=='gap' else None
-                return dict(phase=life.phase,key=key,remaining=left)
+                left=max(0,int(life.deadline()-time.monotonic()+.999)) if life.phase=='gap' else None
+                return dict(phase=life.phase,key=key,remaining=left,closing=life.phase=='gap' and not life.reconnecting and life.last in ('running','lobby'))
     def alerts(self):
         with self.lock:
             return [dict(id=v.notice,key=k,name=v.label,mid=self.bindings.get(k,''))
@@ -292,7 +313,7 @@ class Supervisor:
             name=r.get('name') or APPS[k][0]
             p=(procs if k in APPS else custom).get(k)
             windows=p['windows'] if p else []
-            if k not in APPS:sig='live' if p else 'absent'
+            if k not in APPS:sig='live' if windows else 'running' if p else 'absent'
             elif not p:sig='absent'
             else:
                 if k in hints and hints[k] is None:
@@ -303,6 +324,12 @@ class Supervisor:
                     continue
                 sig=classify(k,windows,hints.get(k,''))
                 if sig=='absent':sig='running'
+                if sig=='live':
+                    self.call_handles[k]={h for h,cl,_ in windows if cl in CLASSES.get(k,()) or len(windows)==1}
+                elif sig in ('running','lobby') and self.states.get(k,{}).get('signal')=='live':
+                    if any(h in self.call_handles.get(k,()) and ct.windll.user32.IsIconic(w.HWND(h)) for h,_,_ in windows):
+                        sig='live'
+                else:self.call_handles.pop(k,None)
             with self.lock:
                 # A rule edit can race a slow window probe. Never apply a stale grant.
                 if generation!=self.generation:return

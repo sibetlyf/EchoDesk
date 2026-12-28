@@ -90,6 +90,18 @@ def mono(samples, rate):
     return np.ascontiguousarray(samples, dtype="float32")
 
 
+class RecognitionGain:
+    """Per-track peak follower for local ASR only. Never change the archived track."""
+    def __init__(self):
+        self.peak=0.
+
+    def apply(self,samples):
+        if not len(samples):return samples
+        self.peak=max(float(np.max(np.abs(samples))),self.peak*.91**(len(samples)/1600))
+        scale=max(1.,min(12.,.8/max(self.peak,1e-7)))
+        return samples if scale==1. else samples*scale
+
+
 class SpeechBuffer:
     """Retain original audio before a delayed VAD onset, bounded by the last turn."""
     def __init__(self,vad):
@@ -148,11 +160,14 @@ def detector(silence=.42):
     return SpeechBuffer(so.VoiceActivityDetector(config, buffer_size_in_seconds=40))
 
 
-def segments(samples):
+def segments(samples,enhance=False):
     vad = detector()
-    for offset in range(0, len(samples), 512):
-        vad.accept_waveform(samples[offset : offset + 512])
-        if offset + 512 >= len(samples):
+    step=1600 if enhance else 512
+    gain=RecognitionGain()
+    for offset in range(0, len(samples), step):
+        block=samples[offset:offset+step]
+        vad.accept_waveform(gain.apply(block) if enhance else block)
+        if offset + step >= len(samples):
             vad.flush()
         while not vad.empty():
             part = vad.front

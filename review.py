@@ -101,7 +101,7 @@ def aligned(samples,cfg):
         mixed=len(ranks)>1 and ranks[1][1]>.18*(end-start)
         tag=str(ranks[0][0]) if ranks and ranks[0][1]>.42*(end-start) else ''
         return start,end,tag,mixed
-    for offset,chunk in speech.segments(samples):
+    for offset,chunk in speech.segments(samples,enhance=cfg.get('farGain') and not (cfg.get('reviewAsr') or cfg.get('asr','')).startswith('whisper-')):
         stop=offset+len(chunk);start=offset
         for l,r in zip(turns,turns[1:]):
             if l.speaker==r.speaker:continue

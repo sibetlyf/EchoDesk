@@ -6,6 +6,16 @@ import soundfile as sf
 
 
 class Signal(unittest.TestCase):
+    def test_recognition_copy(self):
+        gain=speech.RecognitionGain()
+        weak=np.full(1600,.002,dtype='float32')
+        copy=weak.copy()
+        self.assertAlmostEqual(float(gain.apply(weak).max()),.024,places=6)
+        np.testing.assert_array_equal(weak,copy)
+        normal=np.full(1600,.95,dtype='float32')
+        np.testing.assert_array_equal(gain.apply(normal),normal)
+        self.assertLess(float(gain.apply(weak).max()),.003)
+
     def test_channels(self):
         a=np.linspace(-.5,.5,4800,dtype='float32')
         for b in (-a,np.zeros_like(a),a):

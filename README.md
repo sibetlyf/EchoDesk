@@ -1,10 +1,18 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.13.1 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.14.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
 ![首次体验，使用独立的模拟数据](docs/welcome14.png)
+
+## 1.14.0 会议退出与中文远场转写
+
+会议结束时若客户端仍在运行，回声会在失去会中信号后暂停采集。确认返回带有快速会议和加入按钮的首页约 3 秒，或只剩普通窗口、后台进程约 10 秒，自动结束关联录音。明确重连、等候或进程消失时保留原重连宽限期。识别到活动会议后，直接录音在仅有一个明确的内置客户端通话时也会关联。自定义应用按可见窗口触发，不能判断任意窗口内的通话。
+
+设置 → 语音转写 → 远场弱音增强。默认关闭，适合低音量漏字的中文会议。使用本地 SenseVoice 或 Paraformer，下一次录音、导入、补转和本地全轨复核生效。识别副本按音量调节，最多放大 12 倍，保存的录音不变。清晰近讲、噪声大或误识别增加时请关闭。
+
+[真实中文多人会议对比、源码分析和复测步骤](docs/meeting-benchmark.md)
 
 ## 1.13.1 录音质量
 
@@ -65,7 +73,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.13.1-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.14.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -128,11 +136,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.13.1-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.14.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.13.1.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.14.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -166,7 +174,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.13.1-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.14.0-x64.exe。
 
 ## 生成本机 Release
 

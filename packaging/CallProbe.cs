@@ -44,6 +44,7 @@ class CallProbe {
         if(network)return "reconnect";
         if(waiting)return "waiting";
         if(leave&&media)return "live";
+        if(code=="-"&&portal&&join.Count>0&&!leave&&!media&&!camera&&!mic)return "lobby";
         if(code=="-")return join.Count>0&&(fields.Count>0||camera||mic||ambiguous)?"preview":"";
         if(leave||!Regex.IsMatch(code,@"^\d{6,11}$"))return "";
         if(fields.Count>1)return "verify";
@@ -87,7 +88,7 @@ class CallProbe {
                     string next=Inspect(target.Item1,target.Item2,"-");
                     if(next=="waiting"||next=="live"||next=="reconnect"){Console.Write(next);return;}
                     if(next=="preview")previews.Add(target);
-                    if(next=="ended"||state=="")state=next;
+                    if(next=="ended"||state==""||state=="lobby"&&next=="preview")state=next;
                 }catch(Exception){failed=true;}
             }
             if(args[1]=="-"){Console.Write(state);return;}
