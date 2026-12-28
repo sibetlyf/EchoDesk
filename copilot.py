@@ -45,6 +45,21 @@ def grounded(c,line):
     result['answer']=answer
     return result
 
+def suggest_only(c,row):
+    """An inferred question may create a grounded draft but has no access to speech grants."""
+    key = row['id']
+    if c.execute("select 1 from live_jobs where line=?",(key,)).fetchone():
+        return
+    start = time.perf_counter()
+    result = grounded(c,row)
+    c.execute("insert into live_jobs(line,phase,answer,source,reason) values(?,'草稿',?,?,'模型识别提问 · 仅供核对')",
+              (key,result['answer'],result['source']))
+    if result['note'] or result['ref']:
+        c.execute("insert into grounding(line,note,ref) values(?,?,?)",(key,result['note'],result['ref']))
+    c.execute("insert into answer_context(line,mode,ms,task,card,other) values(?,?,?,?,?,?)",
+              (key,result['mode'],round((time.perf_counter()-start)*1000),result['task'],result['card'],result['other']))
+
+
 def plan(c,line):
     result=grounded(c,line)
     return tuple(result[k] for k in ('answer','source','ref','note'))

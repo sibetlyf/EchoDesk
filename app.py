@@ -204,6 +204,7 @@ def add_line(
             c.execute("rollback to local_routing")
             briefcase.event(c,mid,'联动失败','原话已保存 · '+str(key))
         finally:c.execute("release local_routing")
+        engine.semantics.enqueue(c,mid,key,engine.settings(c))
         return key
 
 
@@ -469,16 +470,16 @@ class Capture:
                             track=next(iter(self.pending.copy()))
                             generation,samples=self.pending.pop(track)
                         except (StopIteration,KeyError):continue
-                        text = transcribe(
-                            samples,
-                            self.cfg["language"],
-                            self.cfg["dictionary"],
-                            self.cfg["asr"],
-                        )
-                        if (
-                            generation == self.generation.get(track, 0)
-                            and not self.paused.is_set()
-                        ):
+                        if not self.work.empty() or self.stop.is_set():
+                            continue
+                        try:
+                            text = transcribe(samples,self.cfg["language"],self.cfg["dictionary"],self.cfg["asr"])
+                        except (ValueError, RuntimeError, OSError):
+                            # A draft can fail independently. Keep the VAD queue and recording alive.
+                            self.partial.pop(track,None)
+                            continue
+                        if (text and generation == self.generation.get(track, 0)
+                                and not self.paused.is_set() and not self.stop.is_set()):
                             self.partial[track] = text
                         continue
                     job = self.work.get(timeout=0.035)
@@ -725,7 +726,7 @@ def state():
             model=cfg["model"] if cfg["provider"]!="rules" else "",
             shared=None if not cursor.dirty('notes') else [r[0] for r in c.execute('select nid from library')],
             audioReady=(cfg.get("cloudAudio") or model_store.ready(cfg["asr"])) and (model_store.BASE/"vad.onnx").is_file(),
-            settings=cfg,
+            settings=cfg,modelStatus=engine.transport_status(cfg),
             hotkeyStatus=desktop_voice.status,
             notes=None if not cursor.dirty('notes') else rows(c, "select * from notes order by updated desc,id desc"),
             followups=None if not cursor.dirty('history') else rows(
@@ -1269,7 +1270,7 @@ def preferences(op):
             live.reset()
             c.execute("delete from live_jobs where phase='草稿'")
     if op == "test":
-        result = engine.chat(cfg, "用中文回答。", "只回答：连接成功", 32)
+        result = engine.chat(cfg, "用中文回答。", "只回答：连接成功", 512, strict=True)
         return jsonify(message=result or "规则模式已就绪")
     return jsonify(message="配置已保存")
 
@@ -1503,6 +1504,7 @@ def agent_actions(mid, op):
         if op == "pause":
             live.cancel(mid)
             c.execute("insert or ignore into agent_pauses values(?)", (mid,))
+            c.execute("delete from semantic_queue where mid=?",(mid,))
             c.execute(
                 "update reports set phase='已暂停' where mid=? and phase='整理中'",
                 (mid,),
@@ -1792,7 +1794,7 @@ def run_server(headless=False,ready=None):
            where r.phase='已中断，可重新整理' and m.status='已整理'""")] if engine.settings(c)['provider'] not in engine.REMOTE else []
     for mid in pending:agent.schedule(mid)
     for action,args in [(desktop_voice.listen,(agent,lambda:bool(current and not current.paused.is_set()))),
-            (schedule_loop,()),(watch.loop,())]:
+            (schedule_loop,()),(watch.loop,()),(engine.semantics.loop,(agent,))]:
         threading.Thread(target=action,args=args,daemon=True).start()
     if ready:ready(server)
     if not headless:webbrowser.open('http://127.0.0.1:'+str(PORT))

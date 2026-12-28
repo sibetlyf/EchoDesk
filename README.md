@@ -1,16 +1,22 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.8.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.9.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
 ![首次体验，使用独立的模拟数据](docs/welcome14.png)
 
+## 云端语义与离线兜底
+
+在“设置 → 模型 → 语言模型”中选择服务，填写账户可用的模型 ID 和密钥。官方协议可查 [百炼](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[火山方舟](https://docs.volcengine.com/docs/ark/chat-api?lang=en)、[DeepSeek](https://api-docs.deepseek.com/)、[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) 和 [Anthropic Messages](https://docs.anthropic.com/en/api/messages)。自定义服务支持 OpenAI Chat Completions、Responses 或 Anthropic Messages 的非流式文本请求。模型名由用户填写，服务商特有的签名、查询参数和自定义请求头需通过兼容网关处理。
+
+勾选远程授权后先测试连接，再保存。另行勾选 Agent 语义补充后，新增转写会按批发送给所选模型。会议问答、纪要重点排序、选区改写、听写润色和智能画布共用语言模型设置。已安装 Qwen 时，云端连接失败会尝试本机推理。模型都不可用时保留本地规则和原话。声纹匹配、入会操作、代答授权和日程写入校验仍在本机执行。音频上传单独配置。
+
 ## 从这里开始
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从 1.7.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.8.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
+| 首次安装或从 1.8.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.9.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 模型，先装 speech 和 people。到“音频与声纹”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -73,11 +79,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.8.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.9.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.8.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.9.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -109,7 +115,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.8.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.9.0-x64.exe。
 
 ## 生成本机 Release
 
@@ -121,6 +127,8 @@ node docs/guide.mjs
 
 ## 扩展模块与测试
 
+- test_providers.py 验证请求契约、降级、原文核对及并发撤销。tests/cloud_ui.py 接受可选的 EchoDesk.exe 路径，以临时数据、本地 HTTP 服务与 Edge 验证设置、邀请、任务和纪要，不读取真实剪贴板。
+
 - briefcase.py 根据会议上下文筛选跟进事项、已加入知识库的笔记与会话输入预测。未共享的笔记排除在知识库外。素材链接使用已有笔记 ID。
 - packs.py 单独管理按需下载和离线导入。cloud_audio.py 接受显式授权后的兼容音频接口。owned.py 使用 Windows Job Object 约束自行启动的推理服务。
 - tests/cold.py 接受已安装 EchoDesk.exe 的绝对或相对路径，测试空目录首次启动、五个独立模型包、知识关联、问答与自定义模板。tests/desktop_flow.py 重放布局与业务交互，tests/downloads.py 向临时目录下载并校验语音模型。
@@ -131,7 +139,7 @@ node docs/guide.mjs
 
 tests/office_ui.py 用生成的三张工作表验证隐藏表处理、目录查找、私人保存和 Excel 下载。tests/office_native.py 仅打开测试生成的文件，遇到已有 Office 实例时跳过对应应用。
 
-tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.7.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
+tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.8.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
 
 长会议性能使用 tests/scale.py 复现。同步接口首次返回全量状态，此后携带同一会议的 cursor 作为 since 按变更拉取。passages.py 使用 SQLite FTS5 trigram 索引已共享的笔记，首次启动自动建索引。当前打包环境 SQLite 3.45.3 在长笔记替换时使用 FTS5 secure-delete 会导致索引完整性检查失败，所以索引使用标准删除标记，数据库保留 PRAGMA secure_delete=ON。取消共享会立即使笔记不可检索，不承诺抹除磁盘、WAL 或备份中的残留数据。
 

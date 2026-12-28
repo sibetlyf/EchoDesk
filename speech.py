@@ -141,10 +141,21 @@ def voiceprint(samples):
 def identify(vector, profiles, threshold=0.52):
     if vector is None or not profiles:
         return None, None
+    norm = np.linalg.norm(vector)
+    if not np.isfinite(norm) or norm < 1e-6:
+        return None, None
+    vector = vector / norm
     scores = {}
     for row in profiles:
-        prototype = np.frombuffer(row["vector"], dtype="float32")
+        try:
+            prototype = np.frombuffer(row["vector"], dtype="float32")
+        except (TypeError, ValueError):
+            continue
         if vector.shape == prototype.shape:
+            size = np.linalg.norm(prototype)
+            if not np.isfinite(size) or size < 1e-6:
+                continue
+            prototype = prototype / size
             scores[row["name"]] = max(
                 scores.get(row["name"], -1), float(vector @ prototype)
             )

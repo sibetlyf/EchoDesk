@@ -298,6 +298,6 @@ class Supervisor:
                 try:self.scan(pool);self.problem=''
                 except Exception as e:self.problem=str(e)[:130]
                 settling=any(l.count==1 and l.last in ('live','ended') for l in self.lives.copy().values())
-                self.rescan.wait(.24 if settling or self.inflight else .65 if self.bindings else .85)
+                self.rescan.wait(.18 if settling or self.inflight else .5 if self.bindings else .65 if any(p.get('signal') in ('possible','waiting','running') for p in self.states.copy().values()) else .85)
 
 

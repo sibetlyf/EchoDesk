@@ -18,12 +18,10 @@ MODELS.mkdir(exist_ok=True)
 RUNTIME = ROOT / 'runtime' / 'ollama.exe'
 OLLAMA = str(RUNTIME) if RUNTIME.is_file() else shutil.which('ollama')
 BUNDLED = "http://127.0.0.1:"+str(int(os.getenv("ECHO_MODEL_PORT","18764")))
-CLOUD = {
-    "ali": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "volcano": "https://ark.cn-beijing.volces.com/api/v3",
-}
+import providers, semantics
+CLOUD = providers.CLOUD
 REMOTE = (*CLOUD, "compatible")
-DEFAULTS = dict(
+DEFAULTS = dict(protocol="chat", semantic=False,
     cloudAudio=False,audioConsent=False,audioURL='',audioModel='',
     archive=True,
     recall=True,
@@ -53,6 +51,7 @@ start_lock = threading.Lock()
 
 
 def setup(c):
+    semantics.setup(c)
     cloud_audio.setup(c)
     c.executescript("""
     create table if not exists preferences(id integer primary key,settings text,secret blob);
@@ -96,6 +95,9 @@ def configure(c, data, save):
     cfg["threshold"] = float(cfg["threshold"])
     if not 0.25 <= cfg["threshold"] <= 0.95:
         raise ValueError("声纹阈值超出范围")
+    same = cfg['provider']==old['provider']
+    cfg['protocol'] = providers.protocol(cfg['provider'],data.get('protocol',old['protocol'] if same else None)) if cfg['provider'] in REMOTE else 'chat'
+    cfg['semantic'] = data.get('semantic',same and old['semantic']) is True and cfg['provider']!='rules'
     cfg["endpoint"] = cfg["endpoint"].strip().rstrip("/")
     if cfg["provider"] == "bundled":
         if not (MODELS/"manifests/registry.ollama.ai/library/qwen2.5/1.5b").is_file():
@@ -106,6 +108,8 @@ def configure(c, data, save):
     if cfg["provider"] in CLOUD:
         cfg["endpoint"] = CLOUD[cfg["provider"]]
     if cfg["provider"] in (*REMOTE, "ollama"):
+        if cfg["provider"] in REMOTE:
+            providers.endpoint(cfg["endpoint"],cfg["protocol"])
         target = urlsplit(cfg["endpoint"])
         local = target.hostname in ("localhost", "127.0.0.1", "::1")
         if (
@@ -117,7 +121,7 @@ def configure(c, data, save):
             or target.scheme not in (("https", "http") if local else ("https",))
         ):
             raise ValueError("请填写有效服务地址，远程服务需使用 HTTPS")
-        if not local and not data.get("allowRemote"):
+        if not local and data.get("allowRemote") is not True:
             raise ValueError("请明确授权向远程服务发送会议内容")
         if not cfg["model"].strip():
             raise ValueError("请输入模型名")
@@ -134,6 +138,8 @@ def configure(c, data, save):
         raise ValueError("请填写 API Key")
     cloud_audio.configure(c,cfg,old,data,save)
     if save:
+        if any(cfg[k]!=old[k] for k in ("provider","endpoint","model","protocol","agent","semantic")) or key or data.get("clearKey"):
+            c.execute("delete from semantic_queue")
         key = cfg.pop("_key", "")
         encrypted = (
             win32crypt.CryptProtectData(key.encode(), "meeting", None, None, None, 1)
@@ -202,50 +208,63 @@ def start_model():
         raise ValueError("内置推理服务启动超时")
 
 
-def chat(cfg, instruction, prompt, limit=500, *, structure=None):
+_failure = None
+
+
+def identity(cfg):
+    import hashlib
+    return tuple(cfg.get(k) for k in ("provider","endpoint","protocol","model")) + (
+        hashlib.sha256(cfg.get("_key","").encode()).digest(),)
+
+
+def transport_status(cfg):
+    failure = _failure
+    if failure and failure[0][:4] == identity(cfg)[:4]:
+        return failure[2]
+    return ""
+
+
+def chat(cfg, instruction, prompt, limit=500, *, structure=None, strict=False, realtime=False):
+    global _failure
     if cfg["provider"] == "rules":
         return ""
-    if cfg["provider"] == "bundled" or (
-        cfg["provider"] == "ollama" and cfg["endpoint"] == BUNDLED
-    ):
+    if cfg["provider"] in REMOTE:
+        token = identity(cfg)
+        failure = _failure
+        if strict or not failure or failure[0] != token or time.monotonic() >= failure[1]:
+            try:
+                answer = providers.generate(cfg, instruction, prompt, limit, 15 if realtime or strict else 70)
+                _failure = None
+                return answer
+            except ValueError as exc:
+                if strict:
+                    raise
+                _failure = (token, time.monotonic()+30, str(exc)+" · 优先尝试本机 Qwen，失败时保留本地规则与原文")
+        if OLLAMA and (MODELS/"manifests/registry.ollama.ai/library/qwen2.5/1.5b").is_file():
+            try:
+                return chat(dict(provider="bundled",model="qwen2.5:1.5b"),instruction,prompt,limit,
+                            structure=structure,realtime=realtime)
+            except (ValueError,RuntimeError,OSError):
+                pass
+        return ""
+    if cfg["provider"] == "bundled" or cfg["endpoint"] == BUNDLED:
         start_model()
-    messages = [
-        dict(role="system", content=instruction),
-        dict(role="user", content=prompt),
-    ]
-    remote = cfg["provider"] in REMOTE
     root = BUNDLED if cfg["provider"] == "bundled" else cfg["endpoint"]
-    headers = {}
-    if remote and cfg.get("_key"):
-        headers["Authorization"] = "Bearer " + cfg["_key"]
-    data = dict(model=cfg["model"], messages=messages, stream=False)
-    if remote:
-        data.update(temperature=0.1, max_tokens=limit)
-    else:
-        data["options"] = dict(num_ctx=6144, temperature=0.1, num_predict=limit)
-        if structure:
-            data["format"]=structure
-            data["options"].update(temperature=0,seed=7)
+    data = dict(model=cfg["model"], stream=False,
+                messages=[dict(role="system",content=instruction),dict(role="user",content=prompt)],
+                options=dict(num_ctx=6144, temperature=0.1, num_predict=limit))
+    if structure:
+        data["format"]=structure
+        data["options"].update(temperature=0,seed=7)
     try:
-        r = requests.post(
-            root + ("/chat/completions" if remote else "/api/chat"),
-            headers=headers,
-            json=data,
-            timeout=(6, 100),
-            allow_redirects=False,
-        )
+        r = requests.post(root+"/api/chat",json=data,timeout=(6,25 if realtime else 100),allow_redirects=False)
         if r.status_code != 200:
-            raise ValueError(
-                "模型服务返回 HTTP " + str(r.status_code) + "，请检查地址、模型与密钥"
-            )
-        payload = r.json()
-        text = (payload["choices"][0]["message"] if remote else payload["message"])[
-            "content"
-        ].strip()
+            raise ValueError("模型服务返回 HTTP " + str(r.status_code) + "，请检查地址、模型与密钥")
+        text = r.json()["message"]["content"].strip()
         if not text:
             raise ValueError("模型未返回内容")
         return text
-    except (requests.RequestException, KeyError, IndexError, AttributeError) as exc:
+    except (requests.RequestException, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ValueError("模型连接失败，请在设置中测试连接") from exc
 
 
@@ -321,6 +340,8 @@ class Agent:
     def process(self, mid, stamp, cfg):
         with self.queue:
             try:
+                if cfg.get("semantic"):
+                    semantics.flush(self,mid,cfg)
                 with self.db() as c:
                     if not self.valid(c, mid, stamp, cfg):
                         return

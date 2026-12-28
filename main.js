@@ -11,23 +11,26 @@ function extractMeetingCode(text){
  return {code:m?.[1]?.trim()}
 }
 function inviteFields(local=false){
- return '<label>会议平台<select name="platform"><option value="">根据链接识别</option>'+(local?'<option value="local">线下会议 · 仅到点建档</option>':'')+platforms.map(x=>option(x.id,x.name,'')).join('')+'</select></label><label>邀请链接或会议号<input id="roomLink" name="url" placeholder="可粘贴整段邀请，纯数字需选平台"></label>'
+ return '<label>会议平台<select name="platform"><option value="">根据链接识别</option>'+(local?'<option value="local">线下会议 · 仅到点建档</option>':'')+platforms.map(x=>option(x.id,x.name,'')).join('')+'</select></label><label>邀请链接或会议号<input id="roomLink" name="url" placeholder="可粘贴整段邀请，纯数字需选平台"></label><button type="button" data-action="readInvite">识别剪贴板邀请</button><small role="status" class="inviteStatus"></small>'
 }
 function invitationData(form){
  const d=Object.fromEntries(new FormData(form))
  if(d.platform==='local'){d.url='';return d}
- const url=d.url.trim()
- const links=[...url.matchAll(/https:\/\/[^\s，。；、<>]+/g)]
+ const url=d.url.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).trim()
+ if([...url.matchAll(/(?:会议号|会议码|#腾讯会议|移动会议|会议\s*ID|Meeting ID)[：:\s]+([0-9][0-9 -]{5,14})/gi)].map(x=>validateMeetingCode(x[1]).code).filter((x,i,a)=>a.indexOf(x)===i).length>1)throw Error('检测到多个会议号，请只保留一个')
+ const links=[...url.matchAll(/https:\/\/[^\s，。；、<>【】「」“”]+/gi)]
  if(links.length>1)throw Error('检测到多个链接，请只保留本次邀请')
  if(links.length){
-  d.url=links[0][0]
-  const host=new URL(d.url).hostname
+  d.url=links[0][0].replace(/[).,;\]】]+$/,'')
+  const parsed=new URL(d.url)
+  if(parsed.username||parsed.password||parsed.port)throw Error('请核对会议链接域名')
+  const host=parsed.hostname
   const target={'meeting.tencent.com':'wemeet','meeting.qq.com':'wemeet','vc.feishu.cn':'feishu','meeting.dingtalk.com':'dingtalk'}[host]
   if(d.platform&&target!==d.platform)throw Error('平台与邀请链接不一致，请核对')
-  const labeled=url.match(/(?:会议号|会议码|#腾讯会议|会议 ID)[：: ]+([0-9][0-9 -]{5,14})/)
-  if(d.automatic&&target&&labeled&&validateMeetingCode(labeled[1]).ok){
+  const labeled=extractMeetingCode(url).code
+  if(d.automatic&&target&&labeled&&validateMeetingCode(labeled).ok){
    d.platform=target
-   d.url=validateMeetingCode(labeled[1]).code
+   d.url=validateMeetingCode(labeled).code
   }
  }
  else{
@@ -242,7 +245,7 @@ function settingsPage(){
  const c=state.settings
  const input=(label,key,type='text')=>'<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+escapeText(c[key])+'"></label>'
  return heading('设置','模型、音频设备与自动化',button('测试连接','testConfig')+button('保存设置','saveConfig','','primary'))+
- '<div class="configTabs">'+['模型','音频与声纹','自动化与快捷键'].map((v,i)=>button(v,'configTab',i)).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="grid" data-tab="0"><article id="packs12"></article><div class="providers12"><div id="model-center"></div><article><h2>语言模型</h2><label>服务<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['compatible','自定义 · OpenAI 兼容'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom">'+input('接口地址','endpoint')+input('模型名称','model')+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div>'+check('allowRemote','允许向此远程接口发送所需会议内容与问题',false)+'</div><p class="muted" id="modelHint"></p><div id="llm-store"></div><details><summary>查看本机服务与语音组件</summary><div id="inventory">检查中…</div></details></article>'+
+ '<div class="configTabs">'+['模型','音频与声纹','自动化与快捷键'].map((v,i)=>button(v,'configTab',i)).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="grid" data-tab="0"><article id="packs12"></article><div class="providers12"><div id="model-center"></div><article><h2>语言模型</h2><label>服务<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['deepseek','DeepSeek'],['openai','OpenAI'],['anthropic','Anthropic · Claude'],['compatible','自定义服务'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom"><label id="protocolBox">接口协议<select name="protocol"></select></label>'+input('接口地址','endpoint')+input('模型名称','model')+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div>'+check('allowRemote','允许向此远程接口发送所需会议内容与问题',false)+'</div><p class="muted" id="modelHint"></p>'+check('semantic','Agent 对新增定稿转写进行语义补充，发送原话和说话人至所选模型，仅生成待核对建议',c.semantic)+'<p class="muted">'+escapeText(state.modelStatus||'')+'</p><div id="llm-store"></div><details><summary>查看本机服务与语音组件</summary><div id="inventory">检查中…</div></details></article>'+
  '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><div class="row"><button type="button" data-action="useProject18">填入项目跟进模板</button><button type="button" class="soft" data-action="preview18">用示例会议预览</button></div><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
  '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden><article><h2>语音与声纹</h2><details '+(c.cloudAudio?'open':'')+'><summary>会议语音转写 · '+(c.cloudAudio?'云端':'本地')+'</summary>'+check('cloudAudio','改用兼容 Audio Transcriptions 的云服务',c.cloudAudio)+input('完整接口地址（HTTPS，含 /audio/transcriptions）','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。顶部测试连接只测试语言模型。</small></details><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
 }
@@ -257,7 +260,13 @@ function providerChanged(){
  const v=$('provider').value
  $('custom').hidden=['rules','bundled'].includes(v)
  const f=$('config').elements
- const preset={ali:'https://dashscope.aliyuncs.com/compatible-mode/v1',volcano:'https://ark.cn-beijing.volces.com/api/v3'}
+ const preset={openai:'https://api.openai.com/v1',deepseek:'https://api.deepseek.com',anthropic:'https://api.anthropic.com/v1',ali:'https://dashscope.aliyuncs.com/compatible-mode/v1',volcano:'https://ark.cn-beijing.volces.com/api/v3'}
+ const protocols={chat:'OpenAI Chat Completions',responses:'OpenAI Responses',anthropic:'Anthropic Messages'}
+ const modes=({compatible:Object.keys(protocols),openai:['responses','chat'],anthropic:['anthropic']})[v]||['chat']
+ f.protocol.innerHTML=modes.map(k=>option(k,protocols[k],v===state.settings.provider?state.settings.protocol:modes[0])).join('')
+ $('protocolBox').hidden=v==='ollama'
+ f.semantic.disabled=v==='rules'
+ f.semantic.checked=v===state.settings.provider&&!!state.settings.semantic
  $('secret').hidden=v==='ollama'
  f.endpoint.readOnly=Boolean(preset[v])
  f.endpoint.value=v===state.settings.provider?state.settings.endpoint:preset[v]||(v==='ollama'?'http://127.0.0.1:11434':'')
@@ -265,7 +274,7 @@ function providerChanged(){
  f.key.value=''
  f.key.placeholder=v===state.settings.provider&&state.settings.hasKey?'已加密保存，留空保留':'填写当前服务密钥'
  f.allowRemote.checked=false
- $('modelHint').textContent=({ali:'北京地域 · 百炼 API Key',volcano:'北京地域 · 填写模型 ID 或推理接入点 ID',rules:'保留转写、规则提取与原文检索。',bundled:'本机运行 · 首次推理需加载模型。',ollama:'例如 http://127.0.0.1:11434',compatible:'填写基础地址，例如 https://example.com/v1。密钥由 Windows 加密。'})[v]
+ $('modelHint').textContent=({deepseek:'填写账户可用的模型 ID',openai:'可切换 Responses 与 Chat 接口',anthropic:'Messages 接口 · 填写 Claude 模型 ID',ali:'北京地域 · 百炼 API Key',volcano:'北京地域 · 填写模型 ID 或推理接入点 ID',rules:'保留转写、规则提取与原文检索。',bundled:'本机运行 · 首次推理需加载模型。',ollama:'例如 http://127.0.0.1:11434',compatible:'可填基础地址或完整协议路径。密钥由 Windows 加密。'})[v]
 }
 function devicesView(devices){
  const c=state.settings
@@ -344,7 +353,7 @@ function onPage(){
  if(page==='hub'||page==='calendar')updateCalendar().catch(e=>notify(e.message))
 }
 async function roomAction(action,id){
- const q=$('roomLink')?.value.trim()
+ const q=$('joinForm')?.elements.url.value.trim()
  if(action==='join'&&!q)return notify('请粘贴会议链接，或选择线下会议')
  const data=action==='joinEvent'?{event:id}:action==='rejoin'?{mid,retry:id==='retry'}:action==='offline'?{url:''}:invitationData($('joinForm'))
  const result=await json('join',data)
@@ -680,6 +689,32 @@ async function act(action,id,b){
  if(action==='dismissAnswer'){dismissedAnswer=id;answerView();return}
  if(action==='pane')return showPane(id)
  if(action==='detected'){const r=await json('join',{title:id,url:''});return go('meeting',r.id)}
+ if(action==='readInvite'){
+  const form=b.closest('form')
+  let text
+  try{text=await navigator.clipboard.readText()}catch{throw Error('无法读取剪贴板，请在邀请框按 Ctrl + V')}
+  if(!form.isConnected)return
+  if(!text||text.length>4096)throw Error('请选择一段会议邀请')
+  const probe=document.createElement('form')
+  probe.innerHTML='<textarea name="url"></textarea><input name="automatic" value="on">'
+  probe.elements.url.value=text
+  if(!/https:\/\//i.test(text)&&form.elements.platform.value&&form.elements.platform.value!=='local'){
+   const el=document.createElement('input')
+   el.name='platform';el.value=form.elements.platform.value;probe.append(el)
+  }
+  const data=invitationData(probe)
+  const link=text.match(/https:\/\/[^\s，。；、<>【】「」“”]+/i)
+  if(link){
+   const u=new URL(link[0])
+   if(u.username||u.password||!/(^|\.)(meeting\.tencent\.com|meeting\.qq\.com|vc\.feishu\.cn|meeting\.dingtalk\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|teams\.cloud\.microsoft|zoom\.us|zoom\.com|webex\.com)$/.test(u.hostname))throw Error('请核对会议链接域名')
+  }
+  const needsCode=!link
+  if(needsCode&&!data.platform)throw Error('请选择会议平台')
+  form.elements.url.value=needsCode?data.url:link[0].replace(/[).,;\]】]+$/,'')+(data.platform&&validateMeetingCode(data.url).ok?' 会议号: '+data.url:'')
+  form.elements.platform.value=data.platform||''
+  form.querySelector('.inviteStatus').textContent=(platforms.find(x=>x.id===data.platform)?.name||'已识别链接')+' · '+(needsCode?'请核对号码并勾选自动加入':'请确认后继续')
+  return
+ }
  if(action==='joinDialog')return popup('加入会议','<form id="joinForm">'+inviteFields()+'<label>会议主题<input name="title" id="roomTitle" placeholder="可选"></label>'+check('automatic','尝试自动加入桌面客户端',false)+'</form>'+button('加入会议','join','','primary'))
  const item=state.items.find(i=>String(i.id)===id)
  const line=state.lines.find(l=>String(l.id)===id)

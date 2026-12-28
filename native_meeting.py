@@ -189,7 +189,7 @@ def start(db,event,url):
     key,code=parse(url)
     def report(text):
         with db() as c:
-            c.execute("update calendar set state=? where id=? and url=? and state!='已取消'",(text,event,url))
+            c.execute("update calendar set state=? where id=? and url=? and state!='已取消' and mid in (select id from meetings where status in ('准备中','录制中','已暂停'))",(text,event,url))
     def windows():
         return desktop().get(key,{}).get("windows",[])
     def active():
@@ -219,6 +219,7 @@ def start(db,event,url):
                 if not active():return
                 handles=[w[0] for w in wins]
                 state=ui_probe(handles, None if submitted else code,key)
+                if not active():return
                 if state=='live':
                     report("已发现会中控件，请核对会场")
                     return
@@ -235,7 +236,7 @@ def start(db,event,url):
                 # Advance on real transitions. After submit all probes are read-only.
                 if first_submit or state in ('filled','opened'):
                     time.sleep(.09)
-                elif submitted:time.sleep(.8)
+                elif submitted:time.sleep(.35 if time.monotonic()<deadline-30 else .8)
                 else:time.sleep(.18 if time.monotonic()<deadline-32 else .48)
             report("等待超时，请在客户端确认入会")
         except Exception:
