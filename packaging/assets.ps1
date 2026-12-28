@@ -1,5 +1,7 @@
 $ErrorActionPreference='Stop'
 $base='dist/EchoDesk/_internal'
+New-Item -ItemType Directory -Force -Path "$base/promo"|Out-Null
+Copy-Item promo/EchoDesk-Promo.mp4,promo/EchoDesk-Poster.jpg -Destination "$base/promo" -Force
 New-Item -ItemType Directory -Force -Path "$base/native"|Out-Null
 Copy-Item build/native/* -Destination "$base/native" -Force
 New-Item -ItemType Directory -Force -Path "$base/dsh"|Out-Null

@@ -678,6 +678,12 @@ def home():
     return (ROOT / "index.html").read_text("utf8").replace("SESSION_TOKEN", TOKEN)
 
 
+@app.get('/promo/<name>')
+def promo_asset(name):
+    if name not in ('EchoDesk-Promo.mp4','EchoDesk-Poster.jpg'):abort(404)
+    return send_file(ROOT/'promo'/name,conditional=True)
+
+
 @app.get("/<name>")
 def asset(name):
     if name not in (
