@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             signal('live');phase('active')
             cap=app.current
             assert cap.mid==mid
+            expect(p.locator('#levels')).to_contain_text('dBFS')
             eventually(lambda:device.offset>=80000)
             signal('reconnect');phase('gap')
             expect(p.locator('[data-action=resume]').first).to_be_disabled()
@@ -115,6 +116,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert c.execute('select count(*) from meetings').fetchone()[0]==3
             # No recognizer at join time. Replay captured speech and backfill after enabling ASR.
             device.offset=0
+            audio=audio*.025
             p.locator('#capture summary').click()
             p.locator('#capture [name=system]').select_option('')
             p.locator('#capture [name=mic]').select_option('0')
@@ -133,7 +135,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                     return c.execute("select status from meetings where id=?",(choices[0],)).fetchone()[0]=='已整理'
             eventually(restored)
             with app.db() as c:
-                assert '公园' in ''.join(x[0] for x in c.execute('select text from lines where m=?',(choices[0],)))
+                restored_text=''.join(x[0] for x in c.execute('select text from lines where m=? order by start',(choices[0],)))
+                assert restored_text.startswith('今天天气非常好') and '公园' in restored_text,restored_text
             print('PASS popup -> record only -> WAV -> actual SenseVoice backfill')
             assert not errors,errors
             print('PASS select one of two invitations, no extra meeting')

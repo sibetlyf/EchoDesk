@@ -330,7 +330,9 @@ class Capture:
 
     def new_detector(self):
         if not self.record_only:
-            try:return detector(.38)
+            try:
+                buffered=detector(.38)
+                return buffered.vad if self.cfg.get('cloudAudio') else buffered
             except Exception:self.defer('语音断句不可用')
 
     def __init__(self, mid, selected):
@@ -348,6 +350,7 @@ class Capture:
         self.work = queue.Queue(maxsize=150)
         self.readers = []
         self.levels = {}
+        self.meters = {}
         self.frames = {}
         self.partial = {}
         self.pending = {}
@@ -437,6 +440,8 @@ class Capture:
                 pythoncom.CoUninitialize()
 
     def read_loop(self,stream,track,rate,channels):
+        from collections import deque
+        window=deque(maxlen=20)
         vad = self.new_detector()
         base = 0
         was_paused = False
@@ -481,6 +486,10 @@ class Capture:
                     samples = mono(
                         np.frombuffer(raw, "float32").reshape(-1, channels), rate
                     )
+                    window.append((float(np.mean(samples*samples)),float(np.mean(np.abs(samples)>=.999))))
+                    level,clipping=np.mean(window,axis=0)
+                    dbfs=round(10*np.log10(max(level,1e-10)))
+                    self.meters[track]=dict(dbfs=dbfs,clip=bool(clipping>.002))
                     self.levels[track] = min(100, int(np.max(np.abs(samples)) * 220))
                     output.write(samples)
                     if output.tell()//RATE!=(output.tell()-len(samples))//RATE:output.flush()
@@ -849,6 +858,7 @@ def state():
             items=None if not cursor.dirty('items') else rows(c, ITEMS + "order by i.id desc"),
             voices=None if not cursor.dirty('voices') else rows(c, "select id,name,created from voices order by id desc"),
             levels=cap.levels.copy() if cap and cap.mid == mid else {},
+            meters=getattr(cap,'meters',{}).copy() if cap and cap.mid==mid and not cap.paused.is_set() else {},
         )
         return jsonify({key:value for key,value in result.items() if value is not None or key in ('recording','connection')})
 

@@ -63,13 +63,76 @@ def extractor():
     return so.SpeakerEmbeddingExtractor(config)
 
 
+def downmix(samples):
+    """Ignore empty channels and preserve speech when polarity cancels the mix."""
+    if samples.shape[1] == 1:
+        return samples[:,0]
+    if not len(samples):
+        return np.empty(0,dtype='float32')
+    energy=np.mean(np.square(samples,dtype='float32'),axis=0)
+    active=energy>0
+    if not active.any():
+        return samples[:,0]
+    mixed=(samples if active.all() else samples[:,active]).mean(axis=1)
+    # Averaging normal uncorrelated channels retains 1/N of mean channel power.
+    # Fall back only when destructive cancellation removes most of that power.
+    if np.mean(mixed*mixed)<.12*energy[active].mean()/active.sum():
+        return samples[:,np.argmax(energy)]
+    return mixed
+
+
 def mono(samples, rate):
     if samples.ndim == 2:
-        samples = samples.mean(axis=1)
+        samples = downmix(samples)
     if rate != RATE:
         divisor = math.gcd(rate, RATE)
         samples = resample_poly(samples, RATE // divisor, rate // divisor)
     return np.ascontiguousarray(samples, dtype="float32")
+
+
+class SpeechBuffer:
+    """Retain original audio before a delayed VAD onset, bounded by the last turn."""
+    def __init__(self,vad):
+        from collections import deque
+        self.vad=vad
+        self.history=deque()
+        self.total=self.previous=0
+
+    def __getattr__(self,key):
+        return getattr(self.vad,key)
+
+    def accept_waveform(self,x):
+        self.history.append((self.total,x))
+        self.total+=len(x)
+        while self.history and self.history[0][0]+len(self.history[0][1])<=self.total-12*RATE:
+            self.history.popleft()
+        self.vad.accept_waveform(x)
+
+    def extend(self,part):
+        from types import SimpleNamespace
+        start=part.start
+        original=np.asarray(part.samples,dtype='float32')
+        onset=original[:RATE//2]
+        if not len(onset) or np.mean(onset*onset)>10**(-36/10):return part
+        left=max(self.previous,start-int(.8*RATE))
+        if left>=start:return part
+        prefix=[a[max(0,left-i):start-i] for i,a in self.history if i<start and i+len(a)>left]
+        if not prefix:return part
+        audio=np.concatenate([*prefix,original])
+        return SimpleNamespace(start=start-sum(map(len,prefix)),samples=audio)
+
+    @property
+    def front(self):
+        return self.extend(self.vad.front)
+
+    @property
+    def current_segment(self):
+        return self.extend(self.vad.current_segment)
+
+    def pop(self):
+        part=self.vad.front
+        self.previous=part.start+len(part.samples)
+        self.vad.pop()
 
 
 def detector(silence=.42):
@@ -82,7 +145,7 @@ def detector(silence=.42):
     vad.min_speech_duration = 0.23
     vad.max_speech_duration = 8
     config.sample_rate = RATE
-    return so.VoiceActivityDetector(config, buffer_size_in_seconds=40)
+    return SpeechBuffer(so.VoiceActivityDetector(config, buffer_size_in_seconds=40))
 
 
 def segments(samples):

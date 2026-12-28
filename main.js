@@ -142,7 +142,15 @@ function updateMeeting(){
  showPane(pane)
  drawTranscript()
  $('insights').innerHTML=listItems(state.items.filter(i=>i.m===mid&&i.state!=='已忽略'))||empty('暂未发现明确的事项')
- $('levels').innerHTML=Object.entries(state.levels).map(([key,val])=>'<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> </small>').join('')
+ renderLevels()
+}
+function renderLevels(){
+ if(!$('levels'))return
+ $('levels').innerHTML=Object.entries(state.levels).map(([key,val])=>{
+  const m=state.meters?.[key]
+  const hint=!m?'':m.dbfs<=-95?'静音':m.dbfs+' dBFS'+(m.clip?' · 可能削波，请降低音量':m.dbfs<-45?' · 若正在讲话，请提高音量':'')
+  return '<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> '+escapeText(hint)+'　</small>'
+ }).join('')
 }
 function voicePage(){
  return heading('语音输入','按住快捷键说话，松开预览。Esc 取消，不会直接发送。',button('快捷键设置','voicePrefs'))+
@@ -564,7 +572,7 @@ async function refresh(full=true){
    showPane(pane)
   }
   if(old.lines!==state.lines||old.items!==state.items)updateMeeting()
-  else document.querySelectorAll('#levels progress').forEach((el,i)=>el.value=Object.values(state.levels)[i]||0)
+  else renderLevels()
   if(!$('levels')?.children.length&&Object.keys(state.levels).length)updateMeeting()
  }else if(['board','library','hub'].includes(page)&&(old.meetings!==state.meetings||old.reports!==state.reports||old.items!==state.items)){
   render()

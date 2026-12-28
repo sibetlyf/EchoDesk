@@ -38,7 +38,8 @@ class Follow:
                     self.identifier=dev.id
             # Request all channels to avoid the single-channel WASAPI capture issue.
             chunk=self.source.record(numframes=n)
-            return np.asarray(chunk.mean(axis=1),dtype='float32').tobytes()
+            from speech import downmix
+            return np.asarray(downmix(chunk),dtype='float32').tobytes()
         except (OSError,RuntimeError,ValueError,IndexError) as exc:
             self.close()
             raise OSError('系统默认设备暂时不可用') from exc
