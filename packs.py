@@ -30,6 +30,11 @@ def copy_checked(source,path,meta,offset=0,total=1):
    state.update(progress=min(99,int((offset+n)*100/total)))
  if n!=meta['size'] or h.hexdigest()!=meta['hash']:raise ValueError('文件校验失败，请换用原始离线包')
 def source(name,attempt):
+ if name in ('model.int8.onnx','tokens.txt'):
+  mirrors=['https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/master/',
+           'https://modelscope.cn/models/burgess123/sherpa-onnx-SenseVoice-Small-onnx/resolve/master/',
+           hf.replace('huggingface.co','hf-mirror.com'),hf]
+  return mirrors[attempt%len(mirrors)]+name
  url=urls.get(name,hf+name)
  if attempt>=2:return url
  if url.startswith(gh):return ('https://gh-proxy.com/' if attempt==0 else 'https://ghproxy.net/')+url
@@ -37,7 +42,7 @@ def source(name,attempt):
  if name=='vad.onnx':return 'https://cdn.jsdelivr.net/gh/fastrepl/anarlog@fc4b3fa/crates/vad/data/models/silero_v6.2.onnx'
  return url.replace('https://huggingface.co/','https://hf-mirror.com/')
 
-def fetch(name,meta,path,offset,total):
+def fetch(name,meta,path,offset,total,preferred='auto'):
  from urllib.parse import urlsplit
  import time
  limit=meta['size']
@@ -45,19 +50,22 @@ def fetch(name,meta,path,offset,total):
  if path.is_symlink() or not path.resolve().is_relative_to(home.resolve()):raise ValueError('模型缓存路径异常')
  if model_store.verified(path,meta):return
  if model_store.size(path)>=limit:path.unlink()
- for attempt in range(4):
-  url=source(name,attempt%3)
+ order={'auto':[0,1,2,3],'china':[0,1,0,1],'global':[3,2,3,2]}[preferred]
+ if name not in ('model.int8.onnx','tokens.txt'):order=[0,1,2,0]
+ for attempt,index in enumerate(order):
+  url=source(name,index)
   host=urlsplit(url).hostname
   try:
    while True:
     pos=model_store.size(path)
     state.update(status=f'下载 {name} · {host} · {pos/1048576:.1f}/{limit/1048576:.1f} MiB',progress=min(99,int((offset+pos)*100/total)))
     archive=name=='segmentation.onnx'
-    end=min(limit,pos+8*1048576)-1
+    end=min(limit,pos+32*1048576)-1
     headers={'Accept-Encoding':'identity'}
     if not archive:headers['Range']=f'bytes={pos}-{end}'
-    with requests.get(url,headers=headers,stream=True,timeout=(7,32)) as r:
+    with requests.get(url,headers=headers,stream=True,timeout=(10,45)) as r:
      r.raise_for_status()
+     if isinstance(getattr(r,'url',None),str):host=urlsplit(r.url).hostname or host
      if archive:
       with tarfile.open(fileobj=r.raw,mode='r|bz2') as tar:
        for member in tar:
@@ -66,15 +74,20 @@ def fetch(name,meta,path,offset,total):
          return
       raise ValueError('分割模型版本不符')
      if r.status_code==200:
+      if pos and attempt<3:raise requests.ConnectionError('range not supported')
       pos=0
       end=limit-1
      elif r.status_code!=206 or r.headers.get('Content-Range')!=f'bytes {pos}-{end}/{limit}':
       raise ValueError('服务器返回错误的分段')
+     began=time.monotonic()
      with path.open('ab' if pos else 'wb') as out:
       for block in r.iter_content(131072):
        if out.tell()+len(block)>end+1:raise ValueError('下载超出文件范围')
        out.write(block)
-       state.update(progress=min(99,int((offset+out.tell())*100/total)))
+       rate=(out.tell()-pos)/max(.01,time.monotonic()-began)
+       eta=int((limit-out.tell())/rate) if rate else 0
+       state.update(progress=min(99,int((offset+out.tell())*100/total)),
+                    status=f'{name} · {host} · {out.tell()/1048576:.1f}/{limit/1048576:.1f} MiB · {rate/1048576:.1f} MiB/s · 约 {eta} 秒')
       if out.tell()!=end+1:raise requests.ConnectionError('short read')
     if end+1==limit:
      if model_store.verified(path,meta):return
@@ -92,7 +105,7 @@ def fetch(name,meta,path,offset,total):
    time.sleep(.3)
 
 
-def acquire(key,z=None):
+def acquire(key,z=None,preferred='auto'):
  entries=specs[key]
  total=sum(v['size'] for v in entries.values())
  if shutil.disk_usage(home).free<total+50000000:raise ValueError('模型目录可用空间不足')
@@ -108,7 +121,7 @@ def acquire(key,z=None):
     if z.getinfo(name).file_size!=meta['size']:raise ValueError('模型与发布清单不符')
     with z.open(name) as file:copy_checked(file,path,meta,offset,total)
    elif not model_store.verified(home/name,meta):
-    fetch(name,meta,path,offset,total)
+    fetch(name,meta,path,offset,total,preferred)
    offset+=meta['size']
   for name in sorted(entries,key=lambda n:('manifests/' in n or n.endswith('ready'))):
    dst=home/name
@@ -143,12 +156,13 @@ def upload(file):
   state.update(status='模型导入失败')
   raise ValueError('模型包校验未通过，请核对版本和磁盘空间') from e
  finally:finish()
-def download(key):
+def download(key,preferred='auto'):
+ if preferred not in ('auto','china','global'):raise ValueError('请选择有效下载源')
  if key not in ('speech','people','vad'):raise ValueError('不支持的组件')
  begin()
  def run():
   try:
-   acquire(key)
+   acquire(key,preferred=preferred)
   except Exception as e:state.update(status='获取失败 · '+(str(e)[:75] if isinstance(e,ValueError) else type(e).__name__))
   finally:finish()
  threading.Thread(target=run,daemon=True).start()

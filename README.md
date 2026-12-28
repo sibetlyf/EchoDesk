@@ -1,10 +1,14 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.12.1 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.12.2 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
 ![首次体验，使用独立的模拟数据](docs/welcome14.png)
+
+## 1.12.2 下载源
+
+在设置 → 本地模型库选择 SenseVoice 下载源。自动模式先用两个魔搭仓库，再尝试 HF Mirror 和原站。可以锁定魔搭或 Hugging Face 系列。此设置只控制 SenseVoice 权重和词表。断句、声纹、其他 ASR 和 Ollama 使用各自来源。详见 [下载实现](docs/downloads.md)。
 
 ## 1.12.1 修复
 
@@ -18,7 +22,7 @@
 - 会议库 → 卡片右下角删除。录制、转写和处理中不提供删除。会移除关联转写、录音和任务，已独立保存的笔记保留。
 - 自主任务 → 核对原话并逐项确认待办或日程。采用 [DSH 官方 MCP 适配器](https://github.com/deepseek-ai/deepseek-harness/blob/a27af8b2726eccfcbdbffc1c79b5100248bb81bc/packages/mcp/mcp-client/src/tools.ts) 和本机受限通道。写入失败不自动重试。
 - 模型设置 → 探测可用模型。支持 [火山 Agent Plan](https://console.volcengine.com/ark/region%3Acn-beijing/docs/agent-plan-personal-other-tools) 专属 OpenAI Chat 预设及 [百炼 WSS 语音识别](https://help.aliyun.com/en/model-studio/websocket-for-paraformer-real-time-service)。探测目录不代表能推理，仍应测试连接。
-- 本地语音与声纹下载先尝试 HF Mirror、jsDelivr 或 GitHub 下载镜像，失败回退原站，按原清单校验。镜像仅下载公开模型。Ollama 仍由其自身拉取，离线包入口保留。
+- 本地语音与声纹下载先尝试魔搭、HF Mirror、jsDelivr 或 GitHub 下载镜像，失败回退原站，按原清单校验。镜像仅下载公开模型。Ollama 仍由其自身拉取，离线包入口保留。
 
 ## 自主任务与桌面应用
 
@@ -49,7 +53,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.12.1-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.12.2-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -112,11 +116,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.12.1-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.12.2-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.12.1.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.12.2.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -150,7 +154,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.12.1-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.12.2-x64.exe。
 
 ## 生成本机 Release
 

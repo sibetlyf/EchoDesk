@@ -1,10 +1,10 @@
 # 回声 EchoDesk 操作手册
 
-Windows x64 · 1.12.1 本机评估版
+Windows x64 · 1.12.2 本机评估版
 
 ## 第一次使用
 
-运行 EchoDesk-Setup-1.12.1-x64.exe。使用 Inno Setup 中文向导。在“选择目标位置”页面点击浏览，或直接输入新路径，如 D:\应用\EchoDesk。选择独立空目录，在安装前核对路径及桌面快捷方式选项。默认安装目录为 %LOCALAPPDATA%\Programs\EchoDesk-x64，主程序建议预留 1 GB，模型另计。使用 Windows 自带的 .NET Framework 4.8 和Microsoft Edge WebView2 运行时。程序未做代码签名。安装后从桌面或开始菜单启动。关闭窗口后托盘继续工作，右键托盘可退出。预约和触发需要助手处于运行状态，电脑处于唤醒状态。
+运行 EchoDesk-Setup-1.12.2-x64.exe。使用 Inno Setup 中文向导。在“选择目标位置”页面点击浏览，或直接输入新路径，如 D:\应用\EchoDesk。选择独立空目录，在安装前核对路径及桌面快捷方式选项。默认安装目录为 %LOCALAPPDATA%\Programs\EchoDesk-x64，主程序建议预留 1 GB，模型另计。使用 Windows 自带的 .NET Framework 4.8 和Microsoft Edge WebView2 运行时。程序未做代码签名。安装后从桌面或开始菜单启动。关闭窗口后托盘继续工作，右键托盘可退出。预约和触发需要助手处于运行状态，电脑处于唤醒状态。
 
 启动后进入独立桌面窗口。点击会议标题旁的“置顶小窗”可缩小窗口并保持在其他应用上方，点“打开会议”恢复。关闭主窗口后可从托盘或再次启动恢复。退出请用托盘菜单。
 
@@ -47,7 +47,7 @@ Windows x64 · 1.12.1 本机评估版
 | 增加可选转写模型 | EchoDesk-whisper.echomodel，需搭配 speech 中的 VAD | 99 MB |
 | 本人拟声 | EchoDesk-voice.echomodel，代答还需 speech | 195 MB |
 
-如果下载中断，请在本地模型库再次点击“下载”。SenseVoice、词表、VAD 和声纹模型会尝试断点续传，已校验的组件不用重下。分割模型压缩包会从头获取。仍失败时可用“导入”选择离线包。
+如果 model.int8.onnx 连接超时，在“设置 → 本地模型库 → SenseVoice 下载源”切换为“仅魔搭”，然后再次点击“下载”。自动模式也优先使用魔搭，失败后再尝试其他线路。此选项只控制 SenseVoice 权重和词表。已有 EchoDesk-speech.echomodel 时可直接点击“导入离线包”，不需要联网。SenseVoice、词表、VAD 和声纹模型会尝试断点续传，已校验的组件不用重下。分割模型压缩包会从头获取。仍失败时可用“导入”选择离线包。
 
 远程语言模型保存后按所选服务处理相关文本，修改设置无需重复勾选。会议录音上传和声音代答仍独立控制。
 

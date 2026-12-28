@@ -1712,7 +1712,7 @@ def optional_models():
     if request.method=='POST':
         if request.files:
             with closing(request.files['file']) as file:packs.upload(file)
-        else:packs.download(request.json['key'])
+        else:packs.download(request.json['key'],request.json.get('source','auto'))
     return jsonify(packs.inventory())
 
 

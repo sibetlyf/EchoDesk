@@ -37,6 +37,23 @@ class Download(unittest.TestCase):
                 self.assertEqual(get.call_args.kwargs['headers']['Range'],'bytes=4-12')
             self.assertEqual(path.read_bytes(),body)
 
+    def test_mirror_fallback(self):
+        payload=b'weights'
+        with tempfile.TemporaryDirectory() as tmp,patch.object(packs,'home',Path(tmp)),patch('time.sleep'),patch.dict(packs.state):
+            mock=requests.Response()
+            mock.status_code=206
+            mock.headers['Content-Range']='bytes 0-6/7'
+            mock._content=payload
+            mock._content_consumed=True
+            with patch.object(requests,'get',side_effect=[requests.Timeout(),mock]) as fetch:
+                dest=Path(tmp)/'test'
+                packs.fetch('model.int8.onnx',dict(size=7,hash=hashlib.sha256(payload).hexdigest()),dest,0,7,'china')
+                self.assertEqual(dest.read_bytes(),payload)
+                urls=[call.args[0] for call in fetch.call_args_list]
+                self.assertNotEqual(*urls)
+                self.assertTrue(all(url.startswith('https://modelscope.cn/') for url in urls))
+            with self.assertRaises(ValueError):packs.download('speech','untrusted')
+
     def test_bad_digest_never_installed(self):
         class Invalid:
             status_code=200

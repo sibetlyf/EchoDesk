@@ -160,7 +160,7 @@ export async function extras(a,id,el){
  switch(a){
  case 'choose12':$('modelFile12').click();break
  case 'reload12':await showPacks();break
- case 'download12':await json('packs',{key:id});await showPacks();break
+ case 'download12':await json('packs',{key:id,source:$('speechSource12')?.value||'auto'});await showPacks();break
  case 'useQwen':document.querySelector('.configTabs [data-id="0"]').click();$('provider').value='bundled';$('provider').dispatchEvent(new Event('change',{bubbles:true}));api.notify('已选择本地 Qwen，请保存设置');break
  case 'moreASR':$('catalog').scrollIntoView({behavior:'smooth'});break
  case 'back11':{
@@ -364,10 +364,14 @@ async function showPacks(){
   let x=await api.json('packs')
   if(box!==$('packs12'))return
   box.innerHTML='<h2>语音与声纹组件</h2><p>首次本地转写安装 SenseVoice。多人会议再安装声纹与分离。云端转写只需断句。</p>'+
+  '<label>SenseVoice 下载源<select id="speechSource12" '+(x.busy?'disabled':'')+'><option value="auto">自动 · 优先魔搭，失败后切换</option><option value="china">仅魔搭 · 两个模型仓库</option><option value="global">Hugging Face 与 HF Mirror</option></select></label>'+
   x.items.filter(m=>!['whisper','qwen'].includes(m.id)&&(!m.ready||m.id!=='vad'||!x.items.find(x=>x.id==='speech')?.ready)).map(m=>'<div class="rule"><div class="fill11">'+esc(m.name)+'<small>'+Math.round(m.size/1048576)+' MB · '+(m.ready?'可用':'未安装')+'</small></div>'+
   (m.ready?'':m.id==='voice'?b('导入拟声包','choose12'):x.busy?'':b('下载','download12',m.id,'soft'))+'</div>').join('')+
   '<div class="row"><input id="modelFile12" type="file" accept=".echomodel" hidden>'+b('导入离线包','choose12')+b('刷新状态','reload12')+'</div><small id="packState12">'+esc(x.status||'文件仅在本机校验，安装完成后可选择模型。')+'</small>'+(x.busy?'<progress max="100" value="'+x.progress+'"></progress>':'')
-  if(x.busy)packsTimer=setTimeout(showPacks,1500)
+  const src=$('speechSource12')
+  src.value=localStorage.echoSpeechSource||'auto'
+  src.onchange=()=>{localStorage.echoSpeechSource=src.value}
+  if(x.busy)packsTimer=setTimeout(showPacks,1000)
   else window.dispatchEvent(new Event('echo-models'))
  }catch(e){box.textContent=e.message}
 }

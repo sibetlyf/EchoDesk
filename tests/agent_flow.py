@@ -6,7 +6,7 @@ from upgrade_local import run,root
 
 with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 else '',tmp) as api,sync_playwright() as pw:
     def wait(fn):
-        for _ in range(120):
+        for _ in range(900 if '--speech' in sys.argv else 120):
             if fn():return
             time.sleep(.25)
         raise AssertionError('timeout')
@@ -27,15 +27,18 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     expect(p.locator('#config [name=mic]')).to_have_value('default')
     tab(3)
     expect(p.locator('#packs12 .rule').first).to_be_visible()
+    p.select_option('#speechSource12','china')
     p.screenshot(path='test-output/model-library20.png')
     if '--offline' not in sys.argv:
+        pack='speech' if '--speech' in sys.argv else 'vad'
         with p.expect_response(lambda r:r.url.endswith('/api/packs') and r.request.method=='POST') as response:
-            p.locator('[data-action=download12][data-id=vad]').click()
+            p.locator(f'[data-action=download12][data-id={pack}]').click()
         assert response.value.ok
+        assert response.value.request.post_data_json['source']=='china'
         wait(lambda:not api('packs')['busy'])
         packs=api('packs')
-        assert next(x['ready'] for x in packs['items'] if x['id']=='vad'),packs
-        print('PASS UI VAD download and verified file',flush=True)
+        assert next(x['ready'] for x in packs['items'] if x['id']==pack),packs
+        print('PASS UI selected pack download and verified files',flush=True)
     previous=api('join',dict(title='北斗图纸',url=''))['id']
     api('room/'+previous+'/line',dict(text='陈可：北斗图纸交付标准是蓝色版本。'))
     line=api('state?id='+previous)['lines'][0]['id']

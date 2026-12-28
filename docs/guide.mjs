@@ -16,10 +16,10 @@ const tpl=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="v
 <div class="tools"><input type=search id=find aria-label="搜索操作手册" placeholder="搜索手册，例如声纹" autocomplete="off"><span id=result role=status></span></div>
 <nav aria-label="手册目录">${sections.map(s=>`<a href="#${s.id}"><small>${s.index}</small>${s.title}</a>`).join('')}</nav>
 <div class=actions><button id=mode>切换配色</button><button id=print>打印手册</button></div></aside>
-<main><header><small>ECHODESK　/　WINDOWS X64　 ·　1.12.1</small><h1>操作手册</h1><p>从第一次模拟记录，到把会议里的决定带到下一次跟进。</p></header>
+<main><header><small>ECHODESK　/　WINDOWS X64　 ·　1.12.2</small><h1>操作手册</h1><p>从第一次模拟记录，到把会议里的决定带到下一次跟进。</p></header>
 <p id=empty hidden>没有匹配的章节。可以试试“入会”“纪要”或“模型”。</p>
 ${sections.map(s=>`<section id="${s.id}"><h2><small>${s.index}</small>${s.title}</h2>${s.body}</section>`).join('')}
-<footer>回声 EchoDesk　 ·　1.12.1 本机评估版　 ·　 <a href="#ch1">返回开头 ↑</a></footer></main>`
+<footer>回声 EchoDesk　 ·　1.12.2 本机评估版　 ·　 <a href="#ch1">返回开头 ↑</a></footer></main>`
 for(const dir of ['build','release'])fs.mkdirSync(dir,{recursive:true})
 fs.writeFileSync('build/guide.html',tpl+'<script src="/guide.js"></script></body></html>')
 fs.writeFileSync('release/UserGuide.html',tpl+'<script>'+read('docs/guide.js')+'</script></body></html>')
