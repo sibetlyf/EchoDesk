@@ -243,7 +243,11 @@ class Assistant:
                     return
                 c.execute("update live_jobs set phase='播报中',reason='虚拟线路' where line=?",(key,))
             if not valid():return
-            voice.output(g['wav'],g['route'],valid)
+            import dsh_bridge
+            def speak():
+                if not valid():raise ValueError('代答授权失效')
+                voice.output(g['wav'],g['route'],valid)
+            dsh_bridge.authorized('voice_reply',speak)
             self.last=time.monotonic()
             phase='已输出';reason='已写入指定线路，接收端需独立确认'
         except Exception:reason='音频中断，未自动重试'

@@ -105,8 +105,11 @@ class Window : Form {
    Environment.ExitCode=1;quit=true;Close();
   }
  }
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ static extern bool SetProcessDpiAwarenessContext(IntPtr context);
  [STAThread] static void Main(string[] args){
   if(args.Length<3)return;
+  try {SetProcessDpiAwarenessContext(new IntPtr(-4));} catch(EntryPointNotFoundException){}
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   Application.Run(new Window(args));
  }

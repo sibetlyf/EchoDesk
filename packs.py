@@ -29,7 +29,15 @@ def copy_checked(source,path,meta,offset=0,total=1):
    h.update(block);f.write(block)
    state.update(progress=min(99,int((offset+n)*100/total)))
  if n!=meta['size'] or h.hexdigest()!=meta['hash']:raise ValueError('文件校验失败，请换用原始离线包')
-def acquire(key,z=None):
+def source(name,attempt):
+ url=urls.get(name,hf+name)
+ if attempt>=2:return url
+ if url.startswith(gh):return ('https://gh-proxy.com/' if attempt==0 else 'https://ghproxy.net/')+url
+ if attempt:return url
+ if name=='vad.onnx':return 'https://cdn.jsdelivr.net/gh/fastrepl/anarlog@fc4b3fa/crates/vad/data/models/silero_v6.2.onnx'
+ return url.replace('https://huggingface.co/','https://hf-mirror.com/')
+
+def acquire(key,z=None,attempt=0):
  entries=specs[key]
  total=sum(v['size'] for v in entries.values())
  if shutil.disk_usage(home).free<total+50000000:raise ValueError('模型目录可用空间不足')
@@ -44,8 +52,8 @@ def acquire(key,z=None):
     if z.getinfo(name).file_size!=meta['size']:raise ValueError('模型与发布清单不符')
     with z.open(name) as file:copy_checked(file,path,meta,offset,total)
    elif not model_store.verified(home/name,meta):
-    state.update(status='下载 '+name)
-    with requests.get(urls.get(name,hf+name),stream=True,timeout=(10,55)) as r:
+    state.update(status=('镜像下载 ' if source(name,attempt)!=urls.get(name,hf+name) else '原站下载 ')+name)
+    with requests.get(source(name,attempt),stream=True,timeout=(10,55)) as r:
      r.raise_for_status()
      r.raw.decode_content=True
      if name=='segmentation.onnx':
@@ -91,12 +99,13 @@ def download(key):
   try:
    for attempt in range(3):
     try:
-     acquire(key)
+     acquire(key,attempt=attempt)
      return
-    except (requests.RequestException,EOFError,tarfile.TarError) as err:
+    except (requests.RequestException,EOFError,tarfile.TarError,ValueError) as err:
+     if isinstance(err,ValueError) and (attempt==2 or '空间' in str(err)):raise
      code=getattr(getattr(err,'response',None),'status_code',None)
      reason='HTTP '+str(code) if code else '连接中断或超时'
-     if attempt==2 or code in (401,403,404):
+     if attempt==2:
       raise ValueError('模型源'+reason+'，请检查网络或导入对应离线包') from err
      state.update(status=reason+' · 正在重试 '+str(attempt+1)+'/2')
      time.sleep(1+attempt)

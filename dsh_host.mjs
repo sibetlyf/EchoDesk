@@ -6,7 +6,8 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionData from '@deepseek-ai/dsh-session-data-persisted'
 import Projection from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime,{defineTool} from '@deepseek-ai/dsh-tools'
+import {createMcpToolDefinition} from '@deepseek-ai/dsh-mcp-client/tools'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as Native from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -33,18 +34,27 @@ class MeetingAdapter extends LlmAdapter {
   }
 }
 async function run({tools}){
+  let serial=0
+  async function rpc(method,params={}){
+    const id=++serial
+    send({op:'mcp',jsonrpc:'2.0',id,method,params})
+    const reply=await receive()
+    if(reply.jsonrpc!=='2.0'||reply.id!==id||reply.error)throw Error('MCP protocol failure')
+    return reply.result
+  }
+  if(!tools){
+    await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'EchoDesk',version:'1.12'}})
+    send({op:'mcp',jsonrpc:'2.0',method:'notifications/initialized'})
+    tools=(await rpc('tools/list')).tools
+  }
   const ctx=new Context(), fibers=[]
   try {
     for(const plugin of [LlmRuntime,SessionStore,SessionData,Projection,SystemPrompt,ToolRuntime,Native,AgentRegistry,AgentLoop])
       fibers.push(await ctx.plugin(plugin,{}))
     ctx.llm.registerAdapter(['echo'],new MeetingAdapter())
-    for(const name of tools)ctx.tools.register(defineTool({
-      name,description:name,parameters:{},
-      output:{schema:{type:'number'},render:(_,count)=>[{type:'text',text:String(count)}]},
-      async execute(){
-        send({op:'tool',name})
-        return (await receive()).count
-      }
+    for(const tool of tools)ctx.tools.register(createMcpToolDefinition(ctx,{
+      ...tool,rawName:tool.name,
+      call:args=>rpc('tools/call',{name:tool.name,arguments:args})
     }))
     const {agent}=await ctx.agents.create({sessionId:'echo',agentOptions:{provider:'echo',model:'meeting'}})
     const idle=new Promise(resolve=>ctx.on('agent/status',e=>{

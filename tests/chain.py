@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=P
     began=time.monotonic();now=datetime.datetime.now()
     with app.db() as c:
      eid=c.execute('insert into calendar(title,due,url,auto) values(?,?,?,1)',(k,now.isoformat(timespec='seconds'),url)).lastrowid
-    for _ in range(2):assistant_tools.tick(app.db,None,now,lambda i,u:native.start(app.db,i,u))
+    for _ in range(2):assistant_tools.tick(app.db,None,now,app.dispatch_join)
     for _ in range(100):
      time.sleep(.1)
      with app.db() as c:status=c.execute('select state from calendar where id=?',(eid,)).fetchone()[0]

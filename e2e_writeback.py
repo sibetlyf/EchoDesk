@@ -50,7 +50,8 @@ elif __name__ == "__main__":
             target = voice.target()
             if target and target[2] == editor_pid:
                 print('target verified',flush=True)
-                voice.type_unicode(target, text)
+                import dsh_bridge
+                dsh_bridge.authorized('write_selection',lambda: voice.type_unicode(target,text))
                 break
     out = child.communicate(timeout=12)[0]
     assert b"verified" in out, out

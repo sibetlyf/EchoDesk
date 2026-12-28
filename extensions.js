@@ -48,7 +48,7 @@ export function afterPage(page,m,s,markdown){
   if(field)api.json('models/asr').then(x=>{if(field===$('reviewAsr'))field.innerHTML=opt('','跟随本地会议模型',s.settings.reviewAsr)+x.items.filter(m=>m.state==='ready'||m.id===s.settings.reviewAsr).map(m=>opt(m.id,m.name,s.settings.reviewAsr)).join('')}).catch(()=>{})
  }
  if(page==='voice'){
- const title=$('legacy').querySelector('header')
+ const title=$('legacy').querySelector('.voiceDesk + header')
  if(title)title.insertAdjacentHTML('afterend','<div class="tips11">'+b("本人拟声与代答","coLive","","soft")+'　录制参考台词　“大家好，我们先核对本周交付进度。第二批二十四台设备，周三下午三点送达。如果计划有变化，请提前告诉我。”</div>')
  }
 }

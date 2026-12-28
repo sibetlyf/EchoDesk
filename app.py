@@ -74,7 +74,7 @@ def init(connect=None):
         pragma journal_mode=WAL;
         create table if not exists calendar(id integer primary key,title text,due text,url text,state text default '已计划');
         create unique index if not exists once_scheduled on calendar(due,url) where state='已计划';
-        update calendar set state='请核对' where state in ('正在打开','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行');
+        update calendar set state='请核对' where state in ('正在打开','正在核验入会','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行');
         create table if not exists meetings(
           id text primary key,title text,created text default(datetime('now','localtime')),
           status text,note text default '', error text default '');
@@ -1265,7 +1265,7 @@ def calendar():
             data = request.json
             if "cancel" in data:
                 c.execute(
-                    "update calendar set state='已取消' where id=? and state in ('已计划','会议提及')",
+                    "update calendar set state='已取消' where id=? and state in ('已计划','会议提及','正在打开','正在核验入会','等待客户端显示会议号和音视频设置')",
                     (data["cancel"],),
                 )
             else:
@@ -1308,11 +1308,16 @@ def audio_test():
         if old['audioURL']==cfg['audioURL']:cloud_audio.private(c,cfg)
         if d.get('audioToken','').strip():cfg['_audioToken']=d['audioToken'].strip()
     cloud_audio.transcribe(np.zeros(16000,dtype='float32'),cfg)
-    return jsonify(message='语音接口已返回有效文本字段')
+    return jsonify(message='语音服务已完成测试请求')
 
 
 @app.post("/api/settings/<op>")
 def preferences(op):
+    if op=='discover':
+        data=dict(request.json,model='discovery',allowRemote=True)
+        if data.get('provider') not in (*engine.REMOTE,'ollama'):raise ValueError('请选择远程服务或 Ollama')
+        with db() as c:cfg=engine.configure(c,data,False)
+        return jsonify(models=engine.providers.discover(cfg))
     if op not in ("save", "test"):
         abort(404)
     with db() as c:
@@ -1443,13 +1448,13 @@ def join():
             abort(400)
         if data.get('mid') and url:
             last=c.execute("select state from calendar where mid=? order by id desc limit 1",(mid,)).fetchone()
-            if last and last[0] in ('正在打开','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行'):
+            if last and last[0] in ('正在打开','正在核验入会','等待客户端显示会议号和音视频设置','已提交，等待主持人准入','已提交加入请求','等待放行'):
                 return jsonify(id=mid,opened=True,hasLink=True,reused=True)
             if url.startswith('echo-room:') and data.get('retry') and c.execute("select 1 from meetings where id=? and status='准备中'",(mid,)).fetchone():
                 event=c.execute("""insert into calendar(title,due,url,auto,mid,state)
                     select title,datetime('now','localtime'),?,1,id,'正在打开' from meetings where id=?""",(url,mid)).lastrowid
                 c.commit()
-                auto_join.start(db,event,url,DATA)
+                dispatch_join(event,url)
                 return jsonify(id=mid,opened=True,hasLink=True,automatic=True)
         if (
             url
@@ -1458,16 +1463,16 @@ def join():
             and auto_join.supported(url)
         ):
             if event:
-                c.execute("update calendar set state='正在打开' where id=?", (event,))
+                c.execute("update calendar set state='正在打开',auto=1 where id=?", (event,))
                 c.commit()
-                auto_join.start(db, event, url, DATA)
+                dispatch_join(event,url)
                 return jsonify(id=mid, opened=True, hasLink=True, automatic=True)
             event = c.execute(
                 "insert into calendar(title,due,url,auto,mid,state) values(?,datetime('now','localtime'),?,1,?,'正在打开')",
                 (title, url, mid),
             ).lastrowid
             c.commit()
-            auto_join.start(db, event, url, DATA)
+            dispatch_join(event,url)
             return jsonify(id=mid, opened=True, hasLink=True, automatic=True)
     opened = False
     if url:
@@ -1552,6 +1557,20 @@ def manual_line(mid):
 
 @app.post("/api/harness/<mid>")
 def harness_api(mid):
+    if request.json.get('op')=='approve':
+        import dsh_bridge
+        d=request.json
+        name=d.get('choice',{}).get('tool')
+        if name not in ('approve_task','add_event') or d.get('confirmed') is not True:
+            raise ValueError('操作需要逐项授权')
+        def commit():
+            with db() as c:
+                c.execute('begin immediate')
+                choice=engine.harness.verified_action(c,mid,d)
+                if name=='approve_task':agent.refresh_tasks(c,mid)
+                briefcase.event(c,mid,'DSH · MCP', '确认待办' if name=='approve_task' else '写入日程')
+                return choice
+        return jsonify(applied=dsh_bridge.authorized(name,commit))
     with db() as c:
         if request.json.get('op','view')!='view':c.execute("begin immediate")
         return jsonify(engine.harness.handle(c,mid,request.json))
@@ -1598,6 +1617,25 @@ def transform():
     )
 
 
+def dispatch_join(key,url):
+    import dsh_bridge
+    def start():
+        with db() as c:
+            c.execute('begin immediate')
+            row=c.execute("select * from calendar where id=? and auto=1 and state='正在打开' and url=?",(key,url)).fetchone()
+            if not row or not auto_join.supported(url):raise ValueError('入会授权已变化')
+            if not c.execute("select 1 from meetings where id=? and status='准备中'",(row['mid'],)).fetchone():
+                raise ValueError('会议状态已变化')
+            c.execute("update calendar set state='正在核验入会' where id=?",(key,))
+        auto_join.start(db,key,url,DATA)
+    try:
+        dsh_bridge.authorized('join_meeting',start)
+    except Exception:
+        with db() as c:
+            c.execute("update calendar set state='请核对' where id=? and state in ('正在打开','正在核验入会')",(key,))
+        raise
+
+
 def schedule_loop():
     while True:
         try:
@@ -1605,7 +1643,7 @@ def schedule_loop():
                 db,
                 webbrowser.open,
                 datetime.now(),
-                lambda key, url: auto_join.start(db, key, url, DATA),
+                dispatch_join,
             )
         except Exception:
             app.logger.exception("日程检查失败")

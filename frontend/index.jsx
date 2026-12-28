@@ -41,6 +41,7 @@ function Library({state:s}){
 function Calendar({calendar,jump}){
  return <><Agenda events={calendar.events} jump={jump}>{events=>events.length?events.map(e=><div className="agenda-entry" key={e.id}><time>{e.due.slice(11,16)}</time>
  <div><h3>{e.title}</h3><small>{e.state}</small><div className="row">
+ {e.auto&&['正在打开','正在核验入会','等待客户端显示会议号和音视频设置'].includes(e.state)&&<button data-action="cancel" data-id={e.id}>终止入会</button>}
  {e.mid&&<button data-action="meeting" data-id={e.mid}>查看会议</button>}
  {e.state==='会议提及'?<button data-action="cancel" data-id={e.id}>移出日历</button>:e.state==='已计划'?<><button data-action="joinEvent" data-id={e.id} className="primary">{e.local?'开始会议':'立即加入'}</button><button data-action="cancel" data-id={e.id}>取消日程</button></>:!e.local&&!e.mid&&<button data-action="joinEvent" data-id={e.id}>重新打开</button>}</div></div></div>):<p className="empty">当天没有安排</p>}</Agenda>
  <div className="connections">{calendar.platforms.map(p=><div key={p.id}><CircleCheck size={14} color={p.running?'#81dcbb':'#77717f'}/>{p.name}<small>{p.status}</small></div>)}</div></>

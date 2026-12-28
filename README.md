@@ -1,10 +1,20 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.11.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.12.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
 ![首次体验，使用独立的模拟数据](docs/welcome14.png)
+
+## 1.12 使用入口
+
+![语音输入和声纹库](docs/voice23.png)
+
+- 语音与声纹 → 试用听写，预览后保存私人笔记。全局快捷键在自动化设置里开启，听写、提问和改写分别使用 Ctrl + Alt + 空格、Q 和 E。
+- 会议库 → 卡片右下角删除。录制、转写和处理中不提供删除。会移除关联转写、录音和任务，已独立保存的笔记保留。
+- 自主任务 → 核对原话并逐项确认待办或日程。采用 [DSH 官方 MCP 适配器](https://github.com/deepseek-ai/deepseek-harness/blob/a27af8b2726eccfcbdbffc1c79b5100248bb81bc/packages/mcp/mcp-client/src/tools.ts) 和本机受限通道。写入失败不自动重试。
+- 模型设置 → 探测可用模型。支持 [火山 Agent Plan](https://console.volcengine.com/ark/region%3Acn-beijing/docs/agent-plan-personal-other-tools) 专属 OpenAI Chat 预设及 [百炼 WSS 语音识别](https://help.aliyun.com/en/model-studio/websocket-for-paraformer-real-time-service)。探测目录不代表能推理，仍应测试连接。
+- 本地语音与声纹下载先尝试 HF Mirror、jsDelivr 或 GitHub 下载镜像，失败回退原站，按原清单校验。镜像仅下载公开模型。Ollama 仍由其自身拉取，离线包入口保留。
 
 ## 自主任务与桌面应用
 
@@ -19,7 +29,7 @@
 
 ## 云端语义与离线兜底
 
-在“设置 → 语言模型”中选择服务，填写账户可用的模型 ID 和密钥。官方协议可查 [百炼](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[火山方舟](https://docs.volcengine.com/docs/ark/chat-api?lang=en)、[DeepSeek](https://api-docs.deepseek.com/)、[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) 和 [Anthropic Messages](https://docs.anthropic.com/en/api/messages)。自定义服务支持 OpenAI Chat Completions、Responses 或 Anthropic Messages 的非流式文本请求。模型名由用户填写，服务商特有的签名、查询参数和自定义请求头需通过兼容网关处理。
+在“设置 → 语言模型”中选择服务，填写账户可用的模型 ID 和密钥。官方协议可查 [百炼](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)、[火山方舟](https://docs.volcengine.com/docs/ark/chat-api?lang=en)、[DeepSeek](https://api-docs.deepseek.com/)、[OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) 和 [Anthropic Messages](https://docs.anthropic.com/en/api/messages)。自定义服务支持 OpenAI Chat Completions、Responses 或 Anthropic Messages 的非流式文本请求。模型列表支持主动探测或手动填写，服务商特有的签名、查询参数和自定义请求头需通过兼容网关处理。
 
 勾选远程授权后先测试连接，再保存。另行勾选 Agent 语义补充后，新增转写会按批发送给所选模型。会议问答、纪要重点排序、选区改写、听写润色和智能画布共用语言模型设置。已安装 Qwen 时，云端连接失败会尝试本机推理。模型都不可用时保留本地规则和原话。声纹匹配、入会操作、代答授权和日程写入校验仍在本机执行。音频上传单独配置。
 
@@ -35,7 +45,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.11.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.12.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -98,11 +108,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.11.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.12.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.11.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.12.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -136,7 +146,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.11.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.12.0-x64.exe。
 
 ## 生成本机 Release
 

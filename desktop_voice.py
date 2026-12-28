@@ -230,10 +230,12 @@ def preview(root, window, mode, text, selected="", save=None,follow=None,predict
             time.sleep(0.16)
             if mode == "改写" and (not selected or transfer(window) != selected):
                 raise ValueError("原选区已变化，请复制草稿")
-            if direct:
-                type_unicode(window, value)
-            else:
-                transfer(window, value)
+            import dsh_bridge
+            def write():
+                if mode=='改写' and transfer(window)!=selected:
+                    raise ValueError('原选区已改变，已停止写入')
+                (type_unicode if direct else transfer)(window,value)
+            dsh_bridge.authorized('write_selection',write)
             close()
         except Exception as exc:
             label.configure(text=str(exc)[:50])
@@ -283,11 +285,11 @@ def preview(root, window, mode, text, selected="", save=None,follow=None,predict
         child.destroy()
 
 
-def capture(key, cfg, blocked):
+def capture(key, cfg, blocked, level=None):
     with pa.PyAudio() as audio:
         device = (
             audio.get_device_info_by_index(int(cfg["mic"]))
-            if cfg["mic"]
+            if cfg["mic"] not in ("default","",None)
             else audio.get_default_input_device_info()
         )
         if device.get("isLoopbackDevice"):
@@ -307,6 +309,7 @@ def capture(key, cfg, blocked):
                 if user.GetAsyncKeyState(27) & 0x8000 or blocked():
                     return ""
                 frames.append(stream.read(rate // 20))
+                if level:level(np.frombuffer(frames[-1],dtype=np.float32))
         finally:
             stream.close()
     if not frames:
@@ -349,7 +352,7 @@ def process(root, key, agent, blocked):
     if blocked():
         raise ValueError("会议正在录制，请先暂停录音并确认会议端静音")
     root.title("回声 · " + MODES[key])
-    root.geometry("360x55+100+100")
+    root.geometry(f"408x68+{max(0,(root.winfo_screenwidth()-408)//2)}+{max(0,root.winfo_screenheight()-168)}")
     root.configure(bg="#261c33")
     banner = tk.Label(
         root,
@@ -361,14 +364,25 @@ def process(root, key, agent, blocked):
         fg="white",
     )
     banner.pack(expand=True)
+    meter=tk.Canvas(root,width=204,height=23,bg='#261c33',highlightthickness=0)
+    meter.pack(pady=(0,5))
+    bars=[2]*25
+    def level(samples):
+        bars.pop(0)
+        bars.append(min(11,2+int(np.sqrt(np.mean(samples*samples))*95)))
+        meter.delete('all')
+        for i,h in enumerate(bars):
+            meter.create_line(i*8+5,12-h,i*8+5,12+h,width=4,fill='#c195ff',capstyle=tk.ROUND)
+        root.update()
     root.attributes("-topmost", True)
     root.deiconify()
     root.update()
     try:
-        voice = capture(key, cfg, blocked)
+        voice = capture(key, cfg, blocked,level)
     finally:
         root.withdraw()
         banner.destroy()
+        meter.destroy()
     if not voice:
         return
     selected = ""

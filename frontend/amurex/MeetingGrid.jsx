@@ -4,7 +4,7 @@ export function MeetingGrid({filteredTranscripts}){
  return (
           <div className="meeting-grid">
             {filteredTranscripts.map((transcript) => (
-              <button className="meeting-link" key={transcript.id} data-action="meeting" data-id={transcript.id}>
+              <div className="archiveCard" key={transcript.id}><button className="meeting-link" data-action="meeting" data-id={transcript.id}>
                 <div className="meeting-tile">
                   <div className="tile-layout">
                     <div className="file-icon">
@@ -33,6 +33,8 @@ export function MeetingGrid({filteredTranscripts}){
                   </div>
                 </div>
               </button>
+              {['已整理','已中断','准备中'].includes(transcript.status)&&<button className="discardMeeting" aria-label={'删除会议 '+transcript.title} data-action="libraryDelete" data-id={transcript.id}>删除</button>}
+              </div>
             ))}
           </div>
  )

@@ -157,3 +157,17 @@ body dialog:has(#officePreview){width:min(940px,94vw);padding:22px 26px}
 #officePreview.example18{max-height:min(66vh,650px)}
 #officePreview.example18 .mdEcho table{margin-bottom:15px}
 #officePreview.example18 .mdEcho h2{font-size:1.07em;margin:8px 0;color:var(--ac)}
+
+body,button,input,select,textarea{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;text-rendering:auto}
+.archiveCard{position:relative;min-width:0}.archiveCard>.meeting-link{width:100%;height:100%;padding-bottom:26px}
+.archiveCard>.discardMeeting{position:absolute;right:14px;bottom:10px;padding:3px 10px;border:0;color:var(--muted);font-size:.9em;background:transparent}
+.archiveCard>.discardMeeting:is(:hover,:focus-visible){color:#e44e70;background:#e44e701a}
+.voiceDesk{margin-bottom:34px}.voiceHero{padding:26px 30px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border-radius:18px;border:1px solid #966ae352;background:radial-gradient(ellipse at 82% 60%,#8a50e642,transparent 55%),linear-gradient(115deg,#a574fc12,#8471fa0d)}
+.voiceHero h2{margin:.4em 0 0;font-size:1.45em}.waveCapsule{display:flex;align-items:center;justify-content:center;gap:4px;background:#16141ff5;padding:0 22px;height:56px;border-radius:32px;border:1px solid #9769eb88;box-shadow:0 10px 35px #14042638;margin:0 6%}
+.waveCapsule i{width:3px;border-radius:3px;background:linear-gradient(#e5d2ff,#ac80ff);animation:voiceWave 1.25s ease-in-out infinite alternate}
+@keyframes voiceWave{from{transform:scaleY(.26)}to{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.waveCapsule i{animation:none}}
+.modeKeys{display:grid;grid-template-columns:repeat(auto-fit,minmax(202px,1fr));gap:12px;margin-top:14px}
+.modeKeys kbd{float:right;padding:1px 7px;background:#9563db20;border-radius:5px;font:inherit;font-size:.86em}
+.modeKeys p,.voiceHero p{color:var(--muted)}#micLevel{accent-color:#955aff}
+#availableModels{margin-top:8px;width:100%}

@@ -17,6 +17,8 @@
     "react-dom": "19.2.3"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.2.0",
+    "@modelcontextprotocol/core": "2.2.0",
     "esbuild": "0.25.12",
     "zod-dsh": "npm:zod@4.6.6"
   }

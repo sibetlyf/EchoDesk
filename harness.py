@@ -223,6 +223,9 @@ def inspect_run(c,row,cfg):
             refs=[]
         data['steps'].append(dict(runtime=step.get('runtime','旧版'),label=tools.TOOLS[name][0],mode=step['mode'],ms=step['ms'],refs=refs))
     data['proof']=tools.digest(data['steps'])
+    if not data['stale'] and row['phase']=='已完成':
+        data['mid']=row['mid']
+        data['choices']=proposals(c,data)
     return data
 
 
@@ -267,3 +270,47 @@ def handle(c,mid,d):
     current=c.execute('select * from agent_runs where mid=? and id=?',(mid,rid or (runs[0]['id'] if runs else 0))).fetchone()
     pinned=[dict(x) for x in c.execute("select id,text from lines join agent_pins on line=id where m=?",(mid,))]
     return dict(runs=runs,current=inspect_run(c,current,cfg) if current else None,pinned=pinned,model=cfg['planModel'] and cfg['provider']!='rules')
+
+def proposals(c,row):
+    """Only current evidence can suggest an action. The model cannot supply IDs or values."""
+    mid=row['mid']
+    result=[]
+    for step in row['steps']:
+        for ref in step['refs']:
+            if ref.get('mid')!=mid:continue
+            line=ref['line']
+            if step['label']==tools.TOOLS['actions'][0]:
+                for r in c.execute("select * from items where line=? and state='待核对' and kind='待办'",(line,)):
+                    result.append(dict(tool='approve_task',key=r['id'],text=' · '.join(filter(None,[r['text'],r['owner'],r['due']]))))
+            if step['label']==tools.TOOLS['calendar'][0]:
+                for r in c.execute("select * from signal_cards where line=? and mid=? and hidden=0 and kind='日程建议' and event is null and value!=''",(line,mid)):
+                    result.append(dict(tool='add_event',key=r['id'],text=r['label']+' · '+r['value']))
+    return list({(x['tool'],x['key']):x for x in result}.values())
+
+
+def verified_action(c,mid,data):
+    rid=data['id']
+    row=c.execute("select * from agent_runs where mid=? and id=? and phase='已完成'",(mid,rid)).fetchone()
+    cfg=__import__('engine').settings(c)
+    if not row or not enabled(c,mid,cfg) or row['stamp']!=stamp(c,mid,cfg,row['lane']):
+        raise ValueError('任务已失效，请重新规划')
+    current=inspect_run(c,row,cfg)
+    choice=data.get('choice')
+    if current['stale'] or current['proof']!=data.get('proof') or choice not in proposals(c,current):
+        raise ValueError('依据已变或操作已处理，请重新核对')
+    key=choice['key']
+    if choice['tool']=='approve_task':
+        if not c.execute("update items set state='已确认' where id=? and state='待核对'",(key,)).rowcount:
+            raise ValueError('任务状态已变')
+        c.execute('insert or ignore into human_items values(?)',(key,))
+    else:
+        from datetime import datetime
+        card=c.execute('select * from signal_cards where id=?',(key,)).fetchone()
+        due=datetime.fromisoformat(card['value'])
+        if due.tzinfo or due<=datetime.now() or not card['label'].strip():raise ValueError('请核对日程时间与标题')
+        stamp_at=due.isoformat(timespec='seconds')
+        if c.execute("select 1 from calendar where state in ('已计划','会议提及') and abs(strftime('%s',due)-strftime('%s',?))<1800",(stamp_at,)).fetchone():raise ValueError('前后半小时内已有日程，请先核对')
+        event=c.execute("insert into calendar(title,due,url,state,auto,mid) values(?,?,'','会议提及',0,?)",(card['label'],stamp_at,mid)).lastrowid
+        c.execute('insert into event_origin values(?,?,?)',(event,mid,card['line']))
+        c.execute("update signal_cards set kind='日程',event=? where id=?",(event,key))
+    return choice

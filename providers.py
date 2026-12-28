@@ -36,6 +36,7 @@ def selected(mode,obj):
 
 CLOUD = {
     "ali": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "arkplan": "https://ark.cn-beijing.volces.com/api/plan/v3",
     "volcano": "https://ark.cn-beijing.volces.com/api/v3",
     "openai": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com",
@@ -113,3 +114,32 @@ def generate(cfg, system, prompt, limit, timeout, tools=None):
         return text.strip()
     except (requests.RequestException, KeyError, IndexError, TypeError, AttributeError, UnicodeError):
         raise ValueError("模型连接失败或响应格式不匹配，请在设置中测试连接") from None
+
+def discover(cfg):
+    """Only query the configured service. No test completions, redirects or logging of credentials."""
+    root=cfg['endpoint'].rstrip('/')
+    for suffix in PATHS.values():
+        if root.endswith(suffix):
+            root=root[:-len(suffix)]
+            break
+    local=cfg['provider']=='ollama'
+    headers={}
+    key=cfg.get('_key')
+    if cfg.get('protocol')=='anthropic':
+        headers['anthropic-version']='2023-06-01'
+        if key:headers['x-api-key']=key
+    elif key:headers['Authorization']='Bearer '+key
+    try:
+        with requests.get(root+('/api/tags' if local else '/models'),headers=headers,
+                          timeout=(4,8),allow_redirects=False,stream=True) as r:
+            if r.status_code!=200:
+                raise ValueError(f'模型列表 HTTP {r.status_code}，请核对密钥或手填模型 ID')
+            block=bytearray()
+            for chunk in r.iter_content(16384):
+                block.extend(chunk)
+                if len(block)>2097152:raise ValueError('模型列表过大')
+            rows=json.loads(block)['models' if local else 'data']
+            ids={x['name' if local else 'id'] for x in rows if isinstance(x,dict)}
+            return sorted(x for x in ids if isinstance(x,str) and x.isprintable() and 0<len(x)<=200)[:1000]
+    except (requests.RequestException,KeyError,TypeError,json.JSONDecodeError) as exc:
+        raise ValueError('服务未返回兼容的模型列表，可手动填写模型 ID') from exc

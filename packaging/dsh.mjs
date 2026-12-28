@@ -24,3 +24,7 @@ fs.copyFileSync('node_modules/zod-dsh/LICENSE','build/dsh/Zod-LICENSE.txt')
 fs.copyFileSync(root+'/LICENSE','build/dsh/DSH-LICENSE.txt')
 for(const dep of ['cordis','cosmokit','schemastery'])
   fs.copyFileSync(root+'/vendor/'+dep+'/LICENSE','build/dsh/'+dep+'-LICENSE.txt')
+for(const dep of ['@modelcontextprotocol/client','@modelcontextprotocol/core','pkce-challenge','jose','eventsource','eventsource-parser']){
+  const base='node_modules/'+dep+'/LICENSE'
+  fs.copyFileSync(fs.existsSync(base)?base:base+'.md','build/dsh/'+dep.replace('/','-')+'-LICENSE.txt')
+}

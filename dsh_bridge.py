@@ -88,13 +88,29 @@ class Worker:
         self.remaining = 200
         return True
 
-    def run(self, names, plan, execute):
+    def request(self, method, serial, timeout=1):
+        msg=self.read('mcp',timeout)
+        if msg.get('jsonrpc')!='2.0' or msg.get('id')!=serial or msg.get('method')!=method:
+            raise Unavailable(method)
+        return msg.get('params',{})
+
+    def reply(self, serial, **result):
+        self.send(jsonrpc='2.0',id=serial,result=result)
+
+    def run(self, names, plan, execute, *, approved=False):
         with self.lock:
             state = None
             try:
                 cold = self.start()
                 self.remaining -= 1
-                self.send(tools=names)
+                self.send()
+                self.request('initialize',1,3 if cold else 1)
+                self.reply(1,protocolVersion='2025-06-18',capabilities={'tools':{}},
+                           serverInfo=dict(name='echo-local',version='1.12'))
+                self.request('notifications/initialized',None)
+                self.request('tools/list',2)
+                self.reply(2,tools=[dict(name=n,description=n,inputSchema=dict(
+                    type='object',properties={},additionalProperties=False)) for n in names])
                 for index in range(len(names)+1):
                     data = self.read('plan', 2 if cold and index == 0 else 1)
                     if data.get('after') != ('tool' if index else 'user'):
@@ -105,17 +121,20 @@ class Worker:
                         self.read('done')
                         return
                     self.send(name=state['name'],id='s'+str(index))
-                    if self.read('tool').get('name') != state['name']:
+                    params=self.request('tools/call',index+3)
+                    if params!={'name':state['name'],'arguments':{}} or state['name'] not in names:
                         raise Unavailable
                     result = execute(state,'DSH')
                     state = None
                     if result['end']:
                         self.close()
                         return
-                    self.send(count=result['count'])
+                    self.reply(index+3,content=[dict(type='text',text=str(result['count']))])
                 raise Unavailable
             except Unavailable:
                 self.close()
+                if approved:
+                    raise ValueError('执行通道中断，请核对实际状态，不会自动重试')
                 if self.retry <= time.monotonic():
                     logging.warning('DSH unavailable, continuing locally',exc_info=True)
                     self.retry = time.monotonic()+15
@@ -134,3 +153,22 @@ class Worker:
 LANES = {True: Worker(), False: Worker()}
 for worker in LANES.values():
     atexit.register(worker.close)
+
+# Write capabilities are never included in the model's tool list. Each invocation
+# exposes exactly one closed-over operation. Arguments never come from MCP.
+WRITERS={name:Worker() for name in ('approve_task','add_event','join_meeting','voice_reply','write_selection')}
+for worker in WRITERS.values():
+    atexit.register(worker.close)
+
+
+def authorized(name, callback):
+    result=[]
+    def dispatch(state,runtime):
+        if result or runtime!='DSH' or state['name']!=name:
+            raise ValueError('拒绝重复或不匹配的动作')
+        result.append(callback())
+        return dict(end=False,count=1)
+    WRITERS[name].run([name],lambda:dict(name=name,end=bool(result)),dispatch,approved=True)
+    if not result:
+        raise ValueError('动作未执行')
+    return result[0]

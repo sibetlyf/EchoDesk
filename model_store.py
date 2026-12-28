@@ -147,7 +147,9 @@ def transfer(root, url, f, stop):
         return
     tmp = root / (f["name"] + ".part")
     parallel = f["size"] >= 8 * 1024 * 1024
+    original=url
     for attempt in range(5):
+        url=original.replace('https://huggingface.co/','https://hf-mirror.com/') if attempt==0 else original
         if stop.is_set():
             return
         n = size(tmp)
@@ -194,7 +196,11 @@ def transfer(root, url, f, stop):
             if size(tmp) >= f["size"]:
                 tmp.unlink()
                 raise ValueError("模型校验未通过，请重试")
-        except requests.RequestException as exc:
+        except (requests.RequestException,ValueError) as exc:
+            if url!=original:
+                if isinstance(exc,ValueError):tmp.unlink(missing_ok=True)
+                continue
+            if isinstance(exc,ValueError):raise
             if attempt == 4:
                 raise ValueError("连接模型仓库失败，请检查网络后继续下载") from exc
             stop.wait(1 + attempt)
