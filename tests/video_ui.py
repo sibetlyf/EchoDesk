@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as data,run(sys.argv[1] if len(sys.argv)>1 an
     assert v.locator('video').evaluate('el=>Math.abs(el.currentTime-15)<.2')
     click('导入视频')
     v.get_by_placeholder('标题（可选）').fill('春季方案')
-    v.locator('dialog textarea').fill('WEBVTT\n\n00:01.000 --> 00:05.000\n<v 林>我们决定先试用。\n\n00:06.000 --> 00:10.000\n<v 陈>下周复盘。')
+    v.locator('dialog textarea').last.fill('WEBVTT\n\n00:01.000 --> 00:05.000\n<v 林>我们决定先试用。\n\n00:06.000 --> 00:10.000\n<v 陈>下周复盘。')
     click('整理字幕')
     expect(v.locator('h1')).to_have_text('春季方案')
     p.keyboard.press('/')
@@ -49,6 +49,7 @@ with tempfile.TemporaryDirectory() as data,run(sys.argv[1] if len(sys.argv)>1 an
         click('导入视频')
         click('试用公开样本')
         click('获取公开字幕')
+        v.locator('.vqueue').get_by_text('打开',exact=True).first.click(timeout=35000)
         expect(v.locator('h1')).to_contain_text('Video Captions',timeout=35000)
         print('PASS public WAI captions')
     assert not errors,errors

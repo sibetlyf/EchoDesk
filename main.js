@@ -298,12 +298,33 @@ function showPane(name){
  document.querySelectorAll('[data-pane]').forEach(x=>x.hidden=x.dataset.pane!==pane)
  document.querySelectorAll('[data-action=pane]').forEach(x=>x.classList.toggle('selected',x.dataset.id===pane))
 }
+function outline18(title,body,editor){
+ const branches=[]
+ for(const raw of body.split(/\n+/)){
+  const text=raw.trim()
+  if(!text||/^[-|: ]+$/.test(text))continue
+  const label=text.match(/^(?:#{1,6}\s+|【|\*\*)(.*?)(?:】|\*\*)?$/)
+  if(label){branches.push({name:label[1],items:[]});continue}
+  if(!branches.length||branches.at(-1).items.length>=8)branches.push({name:'段落 '+(branches.length+1),items:[]})
+  branches.at(-1).items.push(text)
+ }
+ if(!branches.length)return notify('写入内容后即可生成导图')
+ popup('思维导图','<section class="branchMap"><strong>'+escapeText(title)+'</strong>'+branches.map((b,i)=>'<details '+(i<3?'open':'')+'><summary>'+escapeText(b.name)+'</summary>'+b.items.map(x=>'<p>'+escapeText(x)+'</p>').join('')+'</details>').join('')+'</section>')
+}
 function noteConnections(note){
  if(!note)return ''
  const links=state.notes.filter(n=>n.id!==note.id&&(note.body.includes('[['+n.title+']]')||(note.title&&n.body.includes('[['+note.title+']]'))))
  const tags=[...new Set(note.body.match(/(?:^|\s)#[\p{L}\p{N}_-]+/gu)?.map(x=>x.trim()))]
  const videos=[...new Set(Array.from(note.body.matchAll(/回声来源 · ([a-f0-9]{32}|demo)\b/g),m=>m[1]))]
- return videos.map((key,i)=>button('回到视频 '+(i+1),'sourceVideo',key,'link')).join('')+
+ const cues=[]
+ for(const section of note.body.split('回声来源 · ').slice(1)){
+  const key=section.match(/^([a-f0-9]{32}|demo)\b/)?.[1]
+  if(key)for(const match of section.matchAll(/^\[(\d{2,}:\d\d(?::\d\d)?)\]/gm)){
+   const seconds=match[1].split(':').reduce((t,n)=>t*60+Number(n),0)
+   cues.push(button(match[1],'cue18',key+'|'+seconds,'link'))
+  }
+ }
+ return cues.join('')+videos.map((key,i)=>button('回到视频 '+(i+1),'sourceVideo',key,'link')).join('')+
  tags.map(t=>button(t,'noteTag',t,'link')).join('')+
  links.map(n=>button('关联 · '+n.title,'openNote',n.id,'link')).join('')
 }
@@ -311,13 +332,13 @@ function notePage(){
  const note=editingNote
  return heading('笔记','私人笔记 · 本机存储',button('视频摘录','video','','soft')+button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
  '<div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
- (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
+ (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('笔记导图','noteMap18')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
 }
 let noteRange12=null
 function noteList(q){
  const list=state.notes.filter(n=>(n.title+n.body).includes(q))
  const attached=state.meetings.filter(m=>m.note&&(m.title+m.note).includes(q))
- return list.map(n=>button(n.title+' · '+n.updated.slice(5,16),'openNote',n.id,editingNote?.id===n.id?'selected':'')).join('')+
+ return list.map(n=>'<button class="noteCard18 '+(editingNote?.id===n.id?'selected':'')+'" data-action="openNote" data-id="'+Number(n.id)+'"><small>'+(n.meeting?'会议':n.body.includes('回声来源 · ')?'视频摘录':'笔记')+'　'+escapeText(n.updated.slice(5,16))+'</small><strong>'+escapeText(n.title)+'</strong><span>'+escapeText(n.body.replace(/[#*]/g,'').trim().slice(0,84))+'</span></button>').join('')+
  attached.map(m=>button('会议笔记 · '+m.title,'privateNote',m.id)).join('')
 }
 async function saveNote(){
@@ -416,7 +437,7 @@ function roomPanel(){
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
- '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
+ '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('纪要导图','meetingMap18')+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
  '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
  '<div class="row" data-pane="private">'+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
 }
@@ -896,7 +917,11 @@ async function harnessView(op='view',id,extra={}){
 
 async function act(action,id,b){
  if(action==='noteTag'){$('noteFilter').value=id;$('noteList').innerHTML=noteList(id);return}
- if(action==='sourceVideo'){
+ if(action==='noteMap18')return outline18($('noteTitle').value,$('note').value)
+ if(action==='meetingMap18')return outline18(current().title,state.reports.find(r=>r.mid===mid)?.body||'')
+ if(action==='cue18'||action==='sourceVideo'){
+  const [video,at]=String(id).split('|');id=video;delete sessionStorage.echoAt
+  if(at)sessionStorage.echoAt=at
   if(id!=='demo'&&!(await json('video',{action:'list'})).some(x=>x.id===id))return notify('视频已移除，摘录仍保存在笔记中')
   sessionStorage.echoReading=id;return go('video')
  }

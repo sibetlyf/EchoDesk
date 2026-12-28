@@ -12,7 +12,7 @@ export function MeetingGrid({filteredTranscripts}){
                     </div>
                     <div className="tile-body">
                       <h2 className="mb-2 font-medium text-white">
-                        {transcript.title}<small>{transcript.status}</small>
+                        {transcript.title}<small>{transcript.status}</small>{transcript.stored&&<small className="filed18">已入笔记库</small>}
                       </h2>
                       {transcript.summary && (
                         <div className="tile-preview">

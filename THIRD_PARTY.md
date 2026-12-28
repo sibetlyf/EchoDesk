@@ -25,3 +25,9 @@
 - DSH mcp-client 工具适配器来自相同固定提交，MIT。@modelcontextprotocol/client、core 2.2.0 及传递依赖的许可随包保存在 _internal/dsh。websocket-client 1.9.0 许可随包保存在 _internal。
 
 Silero VAD 6.2.3 · Copyright (c) 2020-present Silero Team · MIT · Silero-VAD-LICENSE.txt · https://github.com/snakers4/silero-vad/tree/5cd7945676eb32225748052e2e6a0580e4686a08 · bundled ONNX SHA-256 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3.
+
+## 视频导入组件
+
+- [video-to-note](https://github.com/like-attract/video-to-note) c39a530 的 MIT 方法保留在 video_import/reference.py，随附 video-to-note-LICENSE.txt。
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) 2026.12.12 用于媒体解析和网页数据处理，随附 yt-dlp-LICENSE.txt。
+- [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 0.8.2 使用 BSD 2-Clause，随附 imageio-ffmpeg-LICENSE.txt。独立 FFmpeg 可执行文件 9.0.2 自报 GPL v3 或更新版本，随附 FFmpeg-LICENSE.txt。[FFmpeg 源码](https://ffmpeg.org/download.html) 与 [二进制获取脚本](https://github.com/imageio/imageio-ffmpeg/blob/main/tools/download_ffmpeg.py)。本包供本机评估，外部分发前需核对对应构建源码与许可证交付。

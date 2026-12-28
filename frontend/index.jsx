@@ -33,7 +33,7 @@ const entries=(s,m)=>s.items.filter(i=>i.m===m.id&&i.state!=='已忽略')
 const open=m=>!['已整理','已中断'].includes(m.status)
 function Library({state:s}){
  const [query,setQuery]=useState(''),[filter,setFilter]=useState('全部')
- const data=s.meetings.map(m=>({...m,date:m.created.slice(0,10),time:m.created.slice(11,16),summary:snapshot(s,m)?.body||entries(s,m)[0]?.text||'等待整理'}))
+ const data=s.meetings.map(m=>({...m,stored:!!snapshot(s,m)?.nid||s.notes.some(n=>n.meeting===m.id&&n.title===m.title+" · 纪要"),date:m.created.slice(0,10),time:m.created.slice(11,16),summary:snapshot(s,m)?.body||entries(s,m)[0]?.text||'等待整理'}))
  const filtered=data.filter(m=>(filter==='全部'||(filter==='进行中'?open(m):!open(m)))&&(m.title+m.date+m.summary).toLowerCase().includes(query.trim().toLowerCase()))
  return <div className="archive"><header><h1>会议库</h1><button className="primary" data-action="new">＋ 导入会议</button></header>
  <div className="archive-controls"><label><Search size={18}/><input aria-label="搜索会议" placeholder="搜索会议标题、日期和纪要" value={query} onChange={e=>setQuery(e.target.value)}/></label>

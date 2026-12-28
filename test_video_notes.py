@@ -35,3 +35,28 @@ class VideoNotes(unittest.TestCase):
         self.assertEqual(library(db,dict(action='pin',id=key))[0]['pinned'],1)
         self.assertEqual(library(db,dict(action='delete',id=key)),[])
         with self.assertRaises(ValueError):library(db,dict(action='read',id=key))
+
+    def test_repeat_keeps_pin_and_references(self):
+        from video_notes import save_import
+        with sqlite3.connect(':memory:') as con:
+            con.row_factory=sqlite3.Row
+            db=lambda:con
+            d=dict(url='https://www.bilibili.com/video/BV1Nr4y1P7Pt?p=2',title='讲座',cues=[dict(text='原文')])
+            key=save_import(db,d)['id']
+            library(db,dict(action='pin',id=key))
+            self.assertEqual(save_import(db,{**d,'title':'修订'})['id'],key)
+            self.assertEqual(library(db,{}),[dict(id=key,title='修订',pinned=1)])
+            self.assertNotEqual(save_import(db,{**d,'url':d['url'][:-1]+'3'})['id'],key)
+        con.close()
+
+    def test_cancel_no_partial_save(self):
+        from video_import import run
+        job={'cancel':True}
+        run(job,'BV1Nr4y1P7Pt',{},lambda:self.fail('unexpected write'))
+        self.assertTrue(job['done'])
+        self.assertEqual(job['error'],'已取消')
+
+    def test_external_addresses(self):
+        from video_import import resolve18
+        for address in ('https://127.0.0.1/test','https://www.douyin.com@localhost/video/123','https://www.bilibili.com/video/BV1Nr4y1P7Pt?p=0'):
+            with self.assertRaises(ValueError):resolve18(address)

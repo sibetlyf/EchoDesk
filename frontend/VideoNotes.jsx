@@ -1,12 +1,12 @@
 import React,{useRef,useState,useEffect} from 'react'
-import {Clapperboard,BookOpen,Search,Users,Plus,Pin,Trash2,ArrowUpRight,Download,NotebookPen,ChevronRight,Sparkles,FileText} from 'lucide-react'
+import {Clapperboard,BookOpen,Search,Users,Plus,Pin,Trash2,Network,ArrowUpRight,Download,NotebookPen,ChevronRight,Sparkles,FileText} from 'lucide-react'
 import {Markdown} from './Desk'
 import './video.css'
 
 const time=t=>[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(n=>String(n).padStart(2,'0')).join(':').replace(/^00:/,'')
 const cues=['回声 EchoDesk · 让会议留下可核对的记录','从首页打开会议检测，设置自动触发规则。','按说话人查看实时发言，核对文字与时间。','从会议中打开共享文档，直接定位引用原文。','跟进任务进度，在首页日历查看安排。','按团队模板生成表格纪要。','在工作台更新任务，查看完成状态。','回声 EchoDesk'].map((text,i)=>({text,start:[0,4,9,15,21,27,33,37][i]}))
 const demo={title:'从一次会议到一份可追踪的笔记',source:'回声宣传片 · 人工画面注释',cues,id:'demo',digest:{highlights:[2,3,5].map(index=>({index,text:cues[index].text})),decisions:[],chapters:['检测与记录','文档与任务','纪要与跟进'].map((title,i)=>({title,index:i?i*2+1:0,points:[i*2+1,i*2+2].map(index=>({index,text:cues[index].text}))}))}}
-const tabs=[['字幕',FileText],['摘要',Sparkles],['检索',Search],['人物',Users]]
+const tabs=[['字幕',FileText],['摘要',Sparkles],['检索',Search],['人物',Users],['导图',Network]]
 const media='video/*,audio/*'
 const sources='https://www.w3.org/WAI/perspective-videos/captions/'
 function download(name,body){
@@ -22,6 +22,37 @@ export default function VideoNotes({state,api,openSaved}){
  const [target,N]=useState(''),[tags,G]=useState(''),[question,J]=useState(''),[answer,Y]=useState(''),[draft,E]=useState('')
  const player=useRef(),dialog=useRef(),search=useRef(),lang=useRef()
  const call=(action,id)=>api('video',{action,id})
+ const [jobs,setJobs]=useState([]),[parts,setParts]=useState([]),[accounts,setAccounts]=useState({}),[windows,useWindows]=useState(true)
+ const sites=['哔哩哔哩','抖音','小红书']
+ const request=(action,opts={})=>api('video/import',{action,...opts})
+ const pending=jobs.some(j=>!j.done)
+ const refresh=async()=>{const a={};for(const site of sites)a[site]=await request('status',{site});setAccounts(a)}
+ const browse=(site)=>run(async()=>{
+  await request(accounts[site]?.open?'close':'login',{site});await refresh()
+  S('请在独立窗口完成登录，关闭后结束会话。')
+ })
+ useEffect(()=>{
+  let closed=false,timer
+  async function poll(){
+   try{
+    const batch=await request('jobs')
+    if(closed)return
+    setJobs(batch)
+    if(batch.some(x=>x.video))L(await call('list'))
+    if(!closed&&batch.some(j=>!j.done))timer=setTimeout(poll,1100)
+   }catch(e){if(!closed)S(e.message)}
+  }
+  poll();return()=>{closed=true;clearTimeout(timer)}
+ },[pending,jobs.length])
+ const enqueue=only=>run(async()=>{
+  const urls=parts.length?parts.filter(x=>x.checked).map(x=>x.url):url.trim().split(/\n+/)
+  const batch=await request('start',{urls,only,lang:lang.current.value,session:windows})
+  setJobs(batch);setParts([]);U('');S('可以关闭导入面板，任务将继续处理。')
+ })
+ const queue=jobs.length>0&&<div className="vqueue"><div className="vbar"><b>导入记录 · {jobs.filter(j=>j.video).length} / {jobs.length}</b>
+ <button onClick={()=>run(async()=>setJobs(await request(pending?'cancel':'clear')))}>{pending?'停止队列':'清空记录'}</button></div>
+ {jobs.map(j=><div key={j.id}><span>{j.title||j.label}<small>{j.error||j.source||j.stage} {j.total>0?time(j.at)+' / '+time(j.total):j.video?' · '+j.count+' 句 · '+j.chapters+' 节':''}</small></span>
+ {j.video&&<button onClick={()=>run(async()=>{reset(await call('read',j.video));dialog.current.close()})}>打开</button>}</div>)}</div>
  async function run(fn){
   if(busy)return
   B(true);S('')
@@ -36,7 +67,14 @@ export default function VideoNotes({state,api,openSaved}){
  useEffect(()=>{
   run(async()=>{const items=await call('list');L(items)
    const id=sessionStorage.echoReading
-   if(items.some(x=>x.id===id))reset(await call('read',id))
+   if(items.some(x=>x.id===id)){
+    const media=await call('read',id);reset(media)
+    if(sessionStorage.echoAt){
+     const at=Number(sessionStorage.echoAt);delete sessionStorage.echoAt
+     const i=Math.max(0,media.cues.findLastIndex(c=>Math.floor(c.start)<=at))
+     T(0);A(i);P(Math.floor(i/60));requestAnimationFrame(()=>document.getElementById('cue-'+i)?.scrollIntoView({block:'center'}))
+    }
+   }
   })
   const focus=e=>{if(e.key==='/'&&!['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName)&&!dialog.current?.open){
    e.preventDefault();T(2);requestAnimationFrame(()=>search.current?.focus())}}
@@ -55,7 +93,7 @@ export default function VideoNotes({state,api,openSaved}){
   requestAnimationFrame(()=>document.getElementById('cue-'+i)?.scrollIntoView({block:'nearest'}))
  }
  const format=i=>'['+time(rows[i].start)+'] '+(rows[i].speaker?rows[i].speaker+' · ':'')+rows[i].text
- const excerpt=selected.length?[...selected].sort((a,b)=>a-b):tab===1?[...new Set([...digest.decisions,...digest.highlights].map(x=>x.index))]:matches
+ const excerpt=selected.length?[...selected].sort((a,b)=>a-b):(tab===1||tab===4)?[...new Set([...digest.decisions,...digest.highlights].map(x=>x.index))]:matches
  const text=excerpt.map(format).join('\n\n')
  const note=['## '+doc.title,doc.source+' '+(doc.url||'')+'\n\n回声来源 · '+id,tags.split(/[\s,，#]+/).filter(Boolean).map(t=>'#'+t).join(' '),text,draft].filter(Boolean).join('\n\n')
  const old=state.notes.find(x=>String(x.id)===target)
@@ -111,11 +149,13 @@ export default function VideoNotes({state,api,openSaved}){
  <option value="demo">示例 · 回声宣传片</option>{list.map(x=><option key={x.id} value={x.id}>{x.pinned?'★ ':''}{x.title}</option>)}</select>
  {id!=='demo'&&<><button title="置顶或取消置顶" onClick={()=>run(async()=>L(await call('pin',id)))}><Pin size={15} fill={list.find(x=>x.id===id)?.pinned?'currentColor':'none'}/></button>
  <button title="删除视频笔记" onClick={()=>confirm('删除这份字幕和摘要？已摘录到私人笔记的内容会保留。')&&run(async()=>{L(await call('delete',id));reset(demo)})}><Trash2 size={15}/></button></>}
- <button className="primary" disabled={busy} onClick={()=>{S('');dialog.current.showModal()}}><Plus size={16}/> 导入视频</button></div>
+ <button className="primary" disabled={busy} onClick={()=>{S('');dialog.current.showModal();refresh().catch(e=>S(e.message))}}><Plus size={16}/> 导入视频</button>{pending&&<small>后台处理中</small>}</div>
  <div className="vcols"><div><small>{doc.source}　/　{rows.length} 条记录</small><h1>{doc.title}</h1>
- <div className="vtabs">{tabs.map(([label,Icon],i)=><button key={i} aria-pressed={tab===i} onClick={()=>{T(i);P(0);if(i===2)requestAnimationFrame(()=>search.current?.focus())}}><Icon size={17}/>{label}<small>{[rows.length,digest.highlights.length,'/',speakers.length][i]}</small></button>)}</div>
+ <div className="vtabs">{tabs.map(([label,Icon],i)=><button key={i} aria-pressed={tab===i} onClick={()=>{T(i);P(0);if(i===2)requestAnimationFrame(()=>search.current?.focus())}}><Icon size={17}/>{label}<small>{[rows.length,digest.highlights.length,'/',speakers.length,digest.chapters.length][i]}</small></button>)}</div>
  <div className="vpanel">
- {tab===1?<><h3>核心要点 <small>本地摘录 · 点击时间核对</small></h3>{digest.highlights.length?digest.highlights.map(point):<p>暂无可提取的要点，请查看字幕。</p>}
+  {tab===4?<section className="branchMap"><strong>{doc.title}</strong>
+ {digest.chapters.map((c,i)=><details key={i} open={i===0}><summary>{time(rows[c.index].start)}　{c.title}</summary>
+ <button onClick={()=>C([...new Set([...selected,...c.points.map(x=>x.index)])])}>摘录分支</button>{c.points.map(point)}</details>)}</section>:tab===1?<><h3>核心要点 <small>本地摘录 · 点击时间核对</small></h3>{digest.highlights.length?digest.highlights.map(point):<p>暂无可提取的要点，请查看字幕。</p>}
  {!!digest.decisions.length&&<><h3>决策原句 · 请核对</h3>{digest.decisions.map(point)}</>}
  <h3>分段笔记</h3>{digest.chapters.map((c,i)=><details key={id+i} open={i===0}><summary><ChevronRight size={15}/> {time(rows[c.index].start)}　{c.title}</summary>
  <button onClick={()=>C([...new Set([...selected,...c.points.map(x=>x.index)])])}>摘录本节要点</button>{c.points.map(point)}</details>)}</>:<>
@@ -147,13 +187,20 @@ export default function VideoNotes({state,api,openSaved}){
  {!dialog.current?.open&&(status||busy)&&<div className="vmsg" role="status">{status||'处理中…'}</div>}
  <dialog ref={dialog} onCancel={e=>{if(busy)e.preventDefault()}}><h2>导入视频</h2>
  <p>粘贴公开链接，或选择本地媒体与字幕。仅保存字幕和摘要，重新打开时可再次关联媒体。</p>
- <input placeholder="B 站、YouTube 或 W3C WAI 公开链接" value={url} onChange={e=>U(e.target.value)}/>
- <div className="vbar"><button onClick={()=>U(sources)}>试用公开样本</button><select ref={lang} aria-label="优先字幕语言"><option value="zh">中文优先</option><option value="en">英语优先</option></select></div>
+ <div className="vbar">{sites.map(site=><button key={site} onClick={()=>browse(site)}>{site} · {accounts[site]?.open?'关闭窗口':'登录'}</button>)}</div>
+ <label><input type="checkbox" checked={windows} onChange={e=>useWindows(e.target.checked)}/> 优先使用已打开的平台窗口</label>
+ {accounts['小红书']?.loginPrompt&&<small>小红书页面提示登录，请确认后复制能播放的完整网址。</small>}
+ <textarea aria-label="视频链接" rows="2" placeholder="粘贴 BV 号、抖音、小红书或其他支持的链接，每行一个" value={url} onChange={e=>{U(e.target.value);setParts([])}}/>
+ {url.trim()&&<div className="vbar"><button disabled={busy} onClick={()=>run(async()=>setParts((await request('parts',{url})).map((v,i)=>({...v,checked:!i}))))}>选择分 P</button>
+ {!!parts.length&&<button onClick={()=>setParts(parts.map(x=>({...x,checked:!parts.every(v=>v.checked)})))}>全选 / 取消</button>}</div>}
+ {!!parts.length&&<div className="vqueue">{parts.map((x,i)=><label key={i}><input type="checkbox" checked={x.checked} onChange={()=>setParts(parts.map(v=>v===x?{...v,checked:!v.checked}:v))}/> P{i+1}　{x.label}</label>)}</div>}
+ {queue}
+ <div className="vbar"><button onClick={()=>{U(sources);setParts([])}}>试用公开样本</button><select ref={lang} aria-label="优先字幕语言"><option value="zh">中文优先</option><option value="en">英语优先</option></select></div>
  {!url.trim()&&<><input value={title} placeholder="标题（可选）" onChange={e=>H(e.target.value)}/>
  <label className="vfile">{file?.name||'选择本地视频或音频'}<input type="file" accept={media} onChange={e=>F(e.target.files[0])}/></label>
  <label className="vfile">选择 SRT / VTT / BCC / JSON / LRC<input type="file" accept=".vtt,.srt,.bcc,.json,.lrc,.txt" onChange={e=>{const f=e.target.files[0];if(f)run(async()=>{if(f.size>14000000)throw Error('请拆分字幕文件');R(await f.text());if(!title)H(f.name.replace(/\.[^.]+$/,''))})}}/></label>
  <textarea value={raw} placeholder="或粘贴带时间码的字幕，例如 00:03 今天讨论交付计划" onChange={e=>R(e.target.value)}/></>}
  <p role="status">{status||'没有字幕时，使用已安装的本地模型转写媒体音轨。'}</p>
- <div className="vbar"><button disabled={busy} onClick={()=>{S('');dialog.current.close()}}>取消</button><button className="primary" disabled={busy||(!url.trim()&&!raw.trim()&&!file)} onClick={submit}>{url.trim()?'获取公开字幕':raw.trim()?'整理字幕':'本地转写'}</button></div></dialog>
+ <div className="vbar"><button disabled={busy} onClick={()=>{S('');dialog.current.close()}}>取消</button>{url.trim()&&<button disabled={busy} onClick={()=>enqueue(true)}>获取公开字幕</button>}<button className="primary" disabled={busy||(!url.trim()&&!raw.trim()&&!file)} onClick={url.trim()?()=>enqueue(false):submit}>{url.trim()?'自动导入':raw.trim()?'整理字幕':'本地转写'}</button></div></dialog>
  </div>
 }

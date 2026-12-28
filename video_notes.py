@@ -106,3 +106,16 @@ def library(db, data):
         if action == 'delete':
             c.execute('delete from video_library where id=?',(key,))
         return [dict(r) for r in c.execute('select id,title,pinned from video_library order by pinned desc,rowid desc')]
+
+
+def save_import(db,doc):
+    if sum(len(x['text']) for x in doc['cues'])>4000000:
+        raise ValueError('字幕过长，请拆分导入')
+    import hashlib
+    doc['id']=hashlib.sha256(doc['url'].encode()).hexdigest()[:32]
+    with db() as c:
+        c.execute('create table if not exists video_library(id text primary key,title text,doc text,pinned integer default 0)')
+        c.execute('''insert into video_library(id,title,doc) values(?,?,?)
+          on conflict(id) do update set title=excluded.title,doc=excluded.doc''',
+          (doc['id'],doc['title'],json.dumps(doc,ensure_ascii=False)))
+    return doc

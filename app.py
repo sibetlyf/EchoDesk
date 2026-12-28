@@ -1499,6 +1499,12 @@ def document_export():
     data=office.export(d['title'],d['body'],d['format'])
     return send_file(io.BytesIO(data),as_attachment=True,download_name='EchoDesk.'+d['format'])
 
+@app.post("/api/video/import")
+def import_online():
+    import video_import
+    return jsonify(video_import.handle(db,request.json))
+
+
 @app.post("/api/video")
 def video_reading():
     import video_notes
