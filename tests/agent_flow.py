@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     mid=api('join',dict(title='北斗图纸跟进',url=''))['id']
     api('room/'+mid+'/line',dict(text='小周：请核对上次北斗图纸交付标准。'))
     wait(lambda:any(r['phase']=='已完成' for r in api('harness/'+mid,{})['runs']))
+    assert api('harness/'+mid,{})['current']['steps'][0]['runtime']=='DSH'
     p.reload()
     selector=f'[data-action=meeting][data-id="{mid}"]'
     p.locator(selector+':visible').first.click()
@@ -56,6 +57,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     expect(p.locator('.agentFlow .agentRef').filter(has_text='蓝色版本').first).to_be_visible(timeout=15000)
     expect(p.locator('[data-action=agentSave]')).to_be_visible()
     p.screenshot(path='test-output/agent-flow20.png')
+    expect(p.locator('.agentStep small').first).to_contain_text('DSH')
     click('agentSave')
     wait(lambda:any(x['title'].startswith('跟进 ·') for x in api('state')['notes']))
     assert not errors,errors

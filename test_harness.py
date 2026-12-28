@@ -27,6 +27,36 @@ class Flow(unittest.TestCase):
     def view(self,rid):
         with app.db() as c:return harness.handle(c,'b',dict(id=rid))['current']
 
+    def test_dsh_dispatch(self):
+        with app.db() as c:
+            rid=harness.submit(c,'b',engine.settings(c),goal='发言人 预约 代答 交接')
+        harness.tick(app.agent,False)
+        steps=self.view(rid)['steps']
+        self.assertEqual([x['label'] for x in steps[:4]],['发言人核对','入会安排','代答与提问状态','跨会任务变更'])
+        self.assertEqual({x['runtime'] for x in steps},{'DSH'})
+        self.assertIn('王',str(steps[0]['refs']))
+
+    def test_dsh_crash_after_dispatch(self):
+        from dsh_bridge import LANES,Worker
+        w=Worker()
+        self.addCleanup(w.close)
+        real=harness_tools.execute
+        calls=[]
+        def interrupt(*args):
+            calls.append(args[3])
+            if len(calls)==1:
+                w.process.kill()
+                w.process.wait(timeout=3)
+            return real(*args)
+        rid=self.start()
+        with patch.dict(LANES,{False:w}),patch.object(harness_tools,'execute',side_effect=interrupt):
+            with self.assertLogs(level='WARNING'):
+                harness.tick(app.agent,False)
+        self.assertEqual(len(set(calls)),len(calls))
+        data=self.view(rid)
+        self.assertEqual(data['phase'],'已完成')
+        self.assertEqual({s['runtime'] for s in data['steps']},{'DSH','本机兜底'})
+
     def test_approval(self):
         rid=self.start()
         harness.tick(app.agent,False)

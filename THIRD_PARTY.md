@@ -19,5 +19,5 @@
 ## 1.10.0 桌面与 Agent 依赖
 
 - DeepSeek Harness，Copyright (c) 2026 DeepSeek，MIT。Python 移植 packages/session-search/session-search-sqlite/src/match.ts 的 matchScore，版本 a27af8b2726eccfcbdbffc1c79b5100248bb81bc。完整许可在 DeepSeek-Harness-LICENSE.txt，随安装包分发。
-- LangGraph 1.3.6，MIT。SoundCard 0.4.6，BSD。具体依赖版本见 requirements-lock.txt。
+- DSH a27af8b 的 AgentLoop、LLM、会话和工具插件，Cordis、Cosmokit、Schemastery 与 Zod 4.6.6 使用 MIT 许可。Node.js 24.19.0 及其依赖的完整许可随附于 _internal/dsh。SoundCard 0.4.6，BSD。具体依赖版本见 requirements-lock.txt。
 - Microsoft.Web.WebView2 SDK 1.0.2210.55 的 WinForms、Core 和 x64 Loader，许可随程序 native/WebView2-LICENSE.txt 分发。系统 WebView2 Runtime 单独提供。

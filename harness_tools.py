@@ -134,3 +134,36 @@ def review(c,mid,q):
 def execute(c,mid,cfg,name,focus):
     if name not in allowed(cfg):raise ValueError('工具权限已关闭')
     return TOOLS[name][2](c,mid,focus)
+
+@tool('speakers','发言人核对')
+def speakers(c,mid,q):
+    # Representative utterance per label, never expose embeddings or infer an identity.
+    rows=c.execute("""select m,id as line,speaker,text,n from (
+        select *,row_number() over(partition by speaker order by start desc,id desc) as rn,
+        count(*) over(partition by speaker) as n from lines where m=?)
+        where rn=1 order by n desc,line desc limit 12""",(mid,))
+    return [line_ref(r,f"{r['speaker'] or '待确认'} · {r['n']} 段 · {r['text']}") for r in rows]
+
+
+@tool('changes','跨会任务变更','recall')
+def changes(c,mid,q):
+    return [line_ref(r) for r in c.execute("""select s.mid as m,s.line,
+        case t.applied when 1 then '已应用' else '待确认' end || ' · ' || s.label || ' · ' ||
+        coalesce(t.old_owner,'') || ' → ' || coalesce(t.new_owner,'') || ' · ' ||
+        coalesce(t.old_due,'') || ' → ' || coalesce(t.new_due,'') as text
+        from signal_cards s join task_changes t on s.id=t.card join items i on s.target=i.id
+        where s.mid=? and s.hidden=0 and i.state!='已忽略' order by s.id desc limit 5""",(mid,))]
+
+
+@tool('schedule','入会安排')
+def schedule(c,mid,q):
+    return [line_ref(r) for r in c.execute("""select s.mid as m,s.line,
+        a.title||' · '||a.due||' · '||a.state as text from signal_cards s
+        join calendar a on s.event=a.id where s.mid=? and s.hidden=0 order by a.due limit 8""",(mid,))]
+
+
+@tool('questions','代答与提问状态')
+def questions(c,mid,q):
+    return [line_ref(r) for r in c.execute("""select l.m,l.id as line,
+        j.phase||' · '||l.text as text from lines l join live_jobs j on l.id=j.line
+        where l.m=? order by l.start desc limit 5""",(mid,))]

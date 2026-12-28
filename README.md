@@ -1,6 +1,6 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.10.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.11.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
@@ -8,11 +8,13 @@
 
 ## 自主任务与桌面应用
 
+[DSH 组件、运行边界与复现步骤](docs/DSH.md)
+
 从会议标题旁进入“自主任务”。会中在本机优先查询任务、记忆与进度，会后和手动任务可由语言模型逐步选择工具。查看来源后可保存独立跟进笔记，原纪要不受影响。窗口支持任务栏、置顶小窗、关闭到托盘和再次唤起。系统需有 WebView2 Runtime。
 
-- [执行图](harness.py) 使用 LangGraph，按步骤在 SQLite 留下检查点。会中合并密集事件，深度任务单独排队。取消、关闭权限或修改原话后检查待执行结果。流程限制为每次最多 8 个只读工具步骤，其中最多 5 轮模型规划。
-- [会议工具](harness_tools.py) 检索原话、日程、任务、进度、未决项、长期记忆、历史会议和共享文档。用户“记住”的原话与已确认事项按来源召回。工具选择支持 OpenAI Chat / Responses 和 Anthropic Messages 的原生调用。模型看不到工具返回的历史正文，只收到命中数量。
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/a27af8b2726eccfcbdbffc1c79b5100248bb81bc) 的 matchScore 移植到 Python，消息合并和分步执行参考 agent-loop。未打包整个 DSH 主机，不加载第三方 MCP 进程，不允许模型直接发送、发言或替用户承诺。
+- [官方 DSH AgentLoop](dsh_host.mjs) 驱动工具循环，[本机服务](harness.py) 管理权限与模型，按步骤在 SQLite 留下检查点。会中合并密集事件，深度任务单独排队。取消、关闭权限或修改原话后检查待执行结果。流程限制为每次最多 8 个只读工具步骤，其中最多 5 轮模型规划。
+- [会议工具](harness_tools.py) 检索原话、日程、任务、进度、未决项、长期记忆、历史会议和共享文档，并核对发言人、入会安排、跨会变更与提问处理状态。用户“记住”的原话与已确认事项按来源召回。工具选择支持 OpenAI Chat / Responses 和 Anthropic Messages 的原生调用。模型看不到工具返回的历史正文，只收到命中数量。
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/tree/a27af8b2726eccfcbdbffc1c79b5100248bb81bc) 的 matchScore 移植到 Python，随应用内置 AgentLoop、会话、模型适配与原生工具注册插件。实时和深度任务使用两个独立进程，异常后从最近检查点本机续跑。仅启用会议工具，不加载第三方 MCP 进程，不允许模型直接发送、发言或替用户承诺。
 - 设备默认跟随 Windows，录音确认时折叠手动选项。已授权的旧规则仍沿用原设备，需要跟随系统时在规则里改选。
 
 ## 云端语义与离线兜底
@@ -33,7 +35,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.10.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.11.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -96,11 +98,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.10.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.11.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.10.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.11.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -118,13 +120,14 @@ Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，独
 
 ## 在本机复现
 
-使用 64 位 Python 3.12、Node/npm、Edge、.NET Framework 4.8 和 Ollama Windows CPU 运行时。在仓库根目录以 PowerShell 执行。生产运行时无需 Node。安装器不包含模型权重。默认在 %LOCALAPPDATA%\EchoDesk\models 管理模型，源码开发模式使用仓库内的 models 目录。可使用 ECHO_MODEL_DIR 指定测试目录。模型和构建产物未进 Git。可选模型包由 packaging/packs.py 从本机 models 目录生成，校验见 packaging/models.sha256 和 optional.json。音频测试依赖同级 meeting-ref/openasr/fixtures。
+使用 64 位 Python 3.12、Node/npm、Edge、.NET Framework 4.8 和 Ollama Windows CPU 运行时。在仓库根目录以 PowerShell 执行。安装包内置 Node。开发构建需 Node 24.19.0 Windows x64 和 Git，首次运行 dsh.ps1 会拉取上述固定提交。安装器不包含模型权重。默认在 %LOCALAPPDATA%\EchoDesk\models 管理模型，源码开发模式使用仓库内的 models 目录。可使用 ECHO_MODEL_DIR 指定测试目录。模型和构建产物未进 Git。可选模型包由 packaging/packs.py 从本机 models 目录生成，校验见 packaging/models.sha256 和 optional.json。音频测试依赖同级 meeting-ref/openasr/fixtures。
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
 npm ci
 npm run build
+./packaging/dsh.ps1
 node docs/guide.mjs
 ./packaging/probe.ps1
 .venv/Scripts/python.exe -X utf8 packaging/window.py
@@ -133,7 +136,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.10.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.11.0-x64.exe。
 
 ## 生成本机 Release
 

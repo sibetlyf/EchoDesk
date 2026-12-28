@@ -2,7 +2,9 @@ $ErrorActionPreference='Stop'
 $base='dist/EchoDesk/_internal'
 New-Item -ItemType Directory -Force -Path "$base/native"|Out-Null
 Copy-Item build/native/* -Destination "$base/native" -Force
-foreach($pkg in 'soundcard','langgraph','langchain_core'){
+New-Item -ItemType Directory -Force -Path "$base/dsh"|Out-Null
+Copy-Item build/dsh/node.exe,build/dsh/loop.mjs,build/dsh/*LICENSE.txt -Destination "$base/dsh" -Force
+foreach($pkg in 'soundcard'){
     $license=Get-Item ".venv/Lib/site-packages/$pkg-*.dist-info/licenses/LICENSE"
     Copy-Item -LiteralPath $license.FullName -Destination "$base/$pkg-LICENSE.txt" -Force
 }

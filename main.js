@@ -708,7 +708,7 @@ async function harnessView(op='view',id,extra={}){
   '<div class="row">'+btn('执行目标','agentStart','','primary')+btn('查历史与资料','agentQuick','查上次会议、历史记忆和相关文档')+btn('检查任务','agentQuick','检查任务进度与交接、风险、负责人和期限')+'</div>'+
   (r?'<div class="row between"><h3>'+esc(kind[r.lane]+' · '+r.goal)+'</h3><span class="tag">'+esc(r.phase)+'</span></div>'+
   (pending?btn('取消执行','agentCancel',r.id,'link'):'')+
-  r.steps.map((s,i)=>'<section class="agentStep"><strong>'+esc((i+1)+' · '+s.label)+'</strong> <small>'+esc(s.mode)+' · '+s.ms+' ms</small>'+
+  r.steps.map((s,i)=>'<section class="agentStep"><strong>'+esc((i+1)+' · '+s.label)+'</strong> <small>'+esc(s.runtime)+' · '+esc(s.mode)+' · '+s.ms+' ms</small>'+
   (s.refs.map(ref).join('')||'<p class="muted">暂无可核对的来源</p>')+'</section>').join('')+
   (r.stale?'<p>依据或授权已变化，相关内容已隐藏。</p>':'')+
   (r.note?btn('打开跟进笔记','agentDoc',r.note):!pending&&!r.stale&&!r.saved&&r.steps.some(s=>s.refs.length)?btn('确认存为私人笔记','agentSave',r.id,'primary'):'')+

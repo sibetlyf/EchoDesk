@@ -1,11 +1,10 @@
-"""Checkpointed meeting agents. LangGraph orchestrates, SQLite owns the durable boundary."""
+"""Checkpointed meeting agents. DSH orchestrates, SQLite owns the durable boundary."""
 import json
 import logging
 import re
 import threading
 import time
-from functools import lru_cache
-from typing import TypedDict
+import dsh_bridge
 import harness_tools as tools
 
 LIVE = threading.Event()
@@ -78,14 +77,6 @@ def submit(c,mid,cfg,lane='manual',goal=''):
     return rid
 
 
-class State(TypedDict):
-    rid:int
-    name:str
-    focus:str
-    mode:str
-    end:bool
-
-
 def context(c,row):
     title=c.execute("select title from meetings where id=?",(row['mid'],)).fetchone()[0]
     lines=c.execute("select text from lines where m=? order by start desc,id desc limit 6",(row['mid'],))
@@ -94,13 +85,17 @@ def context(c,row):
 
 def local_plan(lane,focus,trace):
     picks=[]
+    if re.search('发言人|谁说|说话人|声纹',focus):picks.append('speakers')
+    if re.search('改期|入会|预约',focus):picks.append('schedule')
+    if re.search('代答|提问|回复',focus):picks.append('questions')
+    if re.search('转交|变更|交接|延期|跨会',focus):picks.append('changes')
     if re.search('上次|之前|历史|延续|记忆|前次',focus):picks+=['memory','history']
     if re.search('资料|文档|清单|文件|《|方案|附件',focus):picks.append('knowledge')
     if re.search('会议|日程|约|明天|周[一二三四五六日]|复盘',focus):picks.append('calendar')
     if re.search('进度|交接|完成|%|延期|阻塞',focus):picks.append('progress')
     if any(x['name']=='memory' and not x['count'] for x in trace):picks.insert(0,'history')
     if any(x['name']=='actions' and x['count'] for x in trace):picks.insert(0,'review')
-    return (['actions','memory','progress']+picks if lane=='live' else
+    return (['actions']+picks+['memory','progress'] if lane=='live' else
             picks+['actions','review','memory','transcript'])
 
 
@@ -130,13 +125,10 @@ def check(c,agent,rid):
     return row,cfg
 
 
-@lru_cache(maxsize=1)
-def graph(agent):
-    from langgraph.graph import StateGraph,START,END
-
-    def plan(state):
+def run(agent,rid,live):
+    def plan():
         with agent.db() as c:
-            row,cfg=check(c,agent,state['rid'])
+            row,cfg=check(c,agent,rid)
             if not row:return dict(end=True)
             trace=json.loads(row['trace'])
             focus=context(c,row)
@@ -157,10 +149,10 @@ def graph(agent):
                 name=next((x for x in local_plan(lane,focus,trace) if x in options),'')
         return dict(name=name,focus=query,mode=mode,end=not name)
 
-    def execute(state):
+    def execute(state,runtime):
         start=time.perf_counter()
         with agent.db() as c:
-            row,cfg=check(c,agent,state['rid'])
+            row,cfg=check(c,agent,rid)
             if not row:return dict(end=True)
             focus=state['focus'] or context(c,row)
             refs=tools.execute(c,row['mid'],cfg,state['name'],focus)
@@ -168,28 +160,27 @@ def graph(agent):
         # Persist only offsets, source fingerprints and timing, not quoted private material.
         with agent.db() as c:
             c.execute("begin immediate")
-            fresh,_=check(c,agent,state['rid'])
+            fresh,_=check(c,agent,rid)
             if not fresh or fresh['trace']!=row['trace']:return dict(end=True)
-            trace.append(dict(name=state['name'],mode=state['mode'],count=len(refs),
+            trace.append(dict(runtime=runtime,name=state['name'],mode=state['mode'],count=len(refs),
                          query=state['focus'],proof=tools.digest(refs),ms=round((time.perf_counter()-start)*1000)))
-            c.execute('update agent_runs set trace=? where id=?',(json.dumps(trace),state['rid']))
-        return dict(end=False)
+            c.execute('update agent_runs set trace=? where id=?',(json.dumps(trace),rid))
+        return dict(end=False,count=len(refs))
 
-    def finish(state):
+    def finish():
         with agent.db() as c:
             c.execute("begin immediate")
-            row,cfg=check(c,agent,state['rid'])
+            row,cfg=check(c,agent,rid)
             if row:
                 c.execute("update agent_runs set phase='已完成' where id=?",(row['id'],))
         return {}
 
-    g=StateGraph(State)
-    for name,fn in [('plan',plan),('tool',execute),('finish',finish)]:g.add_node(name,fn)
-    g.add_edge(START,'plan')
-    g.add_conditional_edges('plan',lambda s:'finish' if s['end'] else 'tool',{'finish':'finish','tool':'tool'})
-    g.add_edge('tool','plan')
-    g.add_edge('finish',END)
-    return g.compile()
+    with agent.db() as c:
+        row,cfg=check(c,agent,rid)
+        if not row:return
+        names=list(tools.allowed(cfg))
+    dsh_bridge.LANES[live].run(names,plan,execute)
+    finish()
 
 
 def tick(agent,live):
@@ -199,7 +190,7 @@ def tick(agent,live):
         if not row:return False
         if not c.execute("update agent_runs set phase='执行中' where id=? and phase='排队'",(row[0],)).rowcount:return False
     try:
-        graph(agent).invoke(dict(rid=row[0],end=False,name='',focus='',mode=''),config={'recursion_limit':24})
+        run(agent,row[0],live)
     except Exception:
         logging.exception('Agent workflow failed')
         with agent.db() as c:
@@ -230,7 +221,7 @@ def inspect_run(c,row,cfg):
         if not valid or tools.digest(refs)!=step['proof']:
             data['stale']=True
             refs=[]
-        data['steps'].append(dict(label=tools.TOOLS[name][0],mode=step['mode'],ms=step['ms'],refs=refs))
+        data['steps'].append(dict(runtime=step.get('runtime','旧版'),label=tools.TOOLS[name][0],mode=step['mode'],ms=step['ms'],refs=refs))
     data['proof']=tools.digest(data['steps'])
     return data
 

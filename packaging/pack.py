@@ -16,6 +16,8 @@ if not compiler:raise SystemExit('Install Inno Setup 7 or set ISCC to ISCC.exe')
 base=Path('dist/EchoDesk')
 assert (base/'_internal/CallProbe.exe').is_file()
 assert not (base/'_internal/models').exists()
+for name in ['node.exe','loop.mjs','DSH-LICENSE.txt','Node-LICENSE.txt']:
+    assert (base/'_internal/dsh'/name).read_bytes()==(Path('build/dsh')/name).read_bytes()
 for path in base.rglob('*'):
     assert not path.is_symlink() and not path.name.endswith(('.sqlite','.log','.env','.db','.onnx','.gguf','.echomodel')),path
 subprocess.run([compiler,'--quiet',str(script)],check=True)

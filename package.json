@@ -17,6 +17,7 @@
     "react-dom": "19.2.3"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "zod-dsh": "npm:zod@4.6.6"
   }
 }
