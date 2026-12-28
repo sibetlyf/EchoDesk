@@ -5,8 +5,8 @@ import hashlib, os, subprocess, tempfile, winreg, zipfile, shutil
 from win32com.client import Dispatch
 from upgrade_local import run
 root=Path(__file__).resolve().parents[1]
-pkg=(root/'release/EchoDesk-Setup-1.5.0-x64.exe').resolve()
-old=root/'release/EchoDesk-Setup-1.4.1-x64.exe'
+pkg=(root/'release/EchoDesk-Setup-1.6.0-x64.exe').resolve()
+old=root/'release/EchoDesk-Setup-1.5.0-x64.exe'
 compiler=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 def digest(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as tmp:
         token=uuid4().hex
         previous=Path(str(home)+'.previous-'+token)
         pending=home.with_suffix('.pending')
-        pending.write_text(token+'\nupgrade\n1.4.1\n')
+        pending.write_text(token+'\nupgrade\n1.5.0\n')
         home.rename(previous)
         if stage=='switched':
             for name in ('EchoDesk.exe','Uninstall.exe','manifest.sha256','_internal/CallProbe.exe'):
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as tmp:
                 shutil.copyfile(previous/name,home/name)
         call('recover')
         assert not pending.exists() and not previous.exists()
-        verify('1.4.1')
+        verify('1.5.0')
     try:
         model=d/'EchoDesk/models/sample.onnx'
         model.parent.mkdir(parents=True)
@@ -65,14 +65,14 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as tmp:
         with zipfile.ZipFile(old) as z:z.extractall(home)
         call('install',error='IOException')
         call('register')
-        verify('1.4.1')
+        verify('1.5.0')
         with run(exe,str(data)) as api:
             note=api('notes',dict(title='升级前笔记',body='保留会议资料'))
             call('install',error='IOException')
             assert api('state')['notes'][0]['id']==note['id']
         call('lock',error='IOException')
         call('busy',error='IOException')
-        print('PASS 1.4.1 live app, file lock, unregistered directory, concurrent setup')
+        print('PASS 1.5.0 live app, file lock, unregistered directory, concurrent setup')
         probe('gap')
         probe('switched')
         print('PASS interrupted before and after second directory move')
@@ -82,38 +82,38 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as tmp:
             z.writestr('manifest.sha256',''.join('0'*64+'  '+x+'\n' for x in items))
             z.writestr('EchoDesk.exe','corrupt')
         call('install',bad,error='IOException')
-        verify('1.4.1')
+        verify('1.5.0')
         print('PASS damaged package leaves old build usable')
         links[0].unlink()
         links[0].parent.rmdir()
         links[0].parent.write_text('blocked')
         call('install',error='Exception')
-        assert version()=='1.4.1' and exe.exists() and not home.with_suffix('.pending').exists()
+        assert version()=='1.5.0' and exe.exists() and not home.with_suffix('.pending').exists()
         links[0].parent.unlink()
         links[0].parent.mkdir()
         call('register')
-        verify('1.4.1')
+        verify('1.5.0')
         print('PASS failed shell integration rolls back directory')
         (home/'personal.txt').write_bytes(b'personal')
         (home/'_internal/UserGuide.md').write_bytes(b'edited')
         assert call('install')
-        verify('1.5.0')
+        verify('1.6.0')
         saved,=home.parent.glob('*.previous-*')
         assert (saved/'personal.txt').read_bytes()==b'personal'
         assert (saved/'_internal/UserGuide.md').read_bytes()==b'edited'
         with run(exe,str(data)) as api:assert api('state')['notes'][0]['id']==note['id']
-        print('PASS upgraded 1.4.1 to 1.5.0, all digests, real .lnk, registry, edited and extra files')
+        print('PASS upgraded 1.5.0 to 1.6.0, all digests, real .lnk, registry, edited and extra files')
         call('remove')
         assert not home.exists() and not any(p.exists() for p in links) and version() is None
         assert (data/'meetings.sqlite').is_file() and model.read_bytes()==b'preserved'
         assert not list(home.parent.glob('*.removed-*'))
         call('install')
-        verify('1.5.0')
+        verify('1.6.0')
         with run(exe,str(data)) as api:assert api('state')['notes'][0]['id']==note['id']
         print('PASS uninstall, clean install and reopen existing note with independent model')
         (home/'_internal/UserGuide.md').unlink()
         call('install')
-        verify('1.5.0')
+        verify('1.6.0')
         print('PASS repair installed build and validate every file')
         call('remove')
         assert not home.exists() and version() is None

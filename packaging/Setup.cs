@@ -11,7 +11,7 @@ using System.Security.Cryptography;
 using System.Windows.Forms;
 
 class Setup {
- const string Version="1.5.0";
+ const string Version="1.6.0";
  const string Manifest="manifest.sha256";
  static string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoDesk-x64";
  static string Base=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","EchoDesk-x64");

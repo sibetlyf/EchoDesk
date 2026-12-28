@@ -25,7 +25,7 @@ const read=()=>{try{let data=JSON.parse(localStorage.getItem('echo.desk.11'));if
 const date=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(v=>String(v).padStart(2,'0')).join('-')
 const button=(a,l,Icon,id='',cls='')=><button data-action={a} data-id={id} className={cls}>{Icon&&<Icon/>}{l}</button>
 const run=(id,name,Icon,fn)=><button title={name} aria-label={name} key={id} onClick={fn}><Icon/></button>
-const escMD=s=>DOMPurify.sanitize(marked.parse(s||'',{breaks:true}),{ALLOWED_TAGS:['table','thead','tbody','tr','th','td','p','ul','li','ol','strong','del','em','h1','h2','h3','h4','code','pre','blockquote','br'],ALLOWED_ATTR:[]})
+const escMD=s=>DOMPurify.sanitize(marked.parse(s||'',{breaks:true}),{ALLOWED_TAGS:['table','thead','tbody','tr','th','td','p','ul','li','ol','strong','del','em','h1','h2','h3','h4','h5','h6','code','pre','blockquote','br'],ALLOWED_ATTR:[]})
 export function Markdown({text}){return <div className="mdEcho" dangerouslySetInnerHTML={{__html:escMD(text)}}/>}
 function Agenda({calendar}) {
  const now=new Date(),[selected,pick]=useState(date(now)),dates=Array.from({length:7},(_,i)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7+i))

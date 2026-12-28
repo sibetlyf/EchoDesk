@@ -501,8 +501,53 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('cancelBanner'))a
 
 let activeDoc
 function documentView(doc,imported=false){
- activeDoc=doc
- api.popup('文档预览','<div class="row"><strong class="fill11">'+esc(doc.title||'无标题笔记')+'</strong>'+(imported?b('保存为私人笔记','copyOffice','','primary'):'')+'</div><div class="row">导出副本　'+['docx','xlsx','pptx','md'].map(fmt=>b(fmt.toUpperCase(),'exportOffice',fmt,'soft')).join('')+'</div><article id="officePreview"></article>')
+ const {cached=0,uncomputed=0}=doc.stats||{}
+ const warning=[cached&&cached+' 个公式使用上次保存的结果，可能过期',uncomputed&&uncomputed+' 个公式没有缓存，已保留为文本'].filter(Boolean).join('，')
+ activeDoc={title:doc.title,body:doc.body}
+ api.popup('文档预览','<div class="row docHead16"><strong class="fill11">'+esc(doc.title||'无标题笔记')+'</strong>'+(imported?b('保存为私人笔记','copyOffice','','primary'):'')+'</div>'+
+  (warning?'<p class="formula16">'+warning+'。请在原表核对，导出时不会执行公式。</p>':'')+
+  '<div class="docNav16"><select id="docOutline" aria-label="跳转到章节" hidden></select><input id="docFind" type="search" placeholder="查找姓名、任务或关键词" aria-label="查找文档内容" maxlength="128"><small id="docHits" aria-live="polite"></small><button id="docPrev" type="button" aria-label="上一处" disabled>↑</button><button id="docNext" type="button" aria-label="下一处" disabled>↓</button></div>'+
+  '<article id="officePreview" tabindex="0" aria-label="文档正文"></article><div class="row docSave16"><small>导出全文</small>'+['docx','xlsx','pptx','md'].map(fmt=>b(fmt.toUpperCase(),'exportOffice',fmt,'soft')).join('')+'</div>')
+ const preview=$('officePreview'),outline=$('docOutline'),find=$('docFind'),hits=$('docHits'),prev=$('docPrev'),next=$('docNext')
+ const observer=new MutationObserver(()=>{
+  if(!preview.querySelector('.mdEcho'))return
+  observer.disconnect()
+  const headings=[...preview.querySelectorAll('h1,h2,h3,h4,h5,h6')]
+  const cells=[...preview.querySelectorAll('th,td,p,h1,h2,h3,h4,h5,h6,pre,li')].filter(el=>!el.querySelector('p,li'))
+  const index=cells.map(el=>el.textContent.toLowerCase())
+  let selected,found=[],position=0
+  const reveal=el=>{
+   selected?.classList.remove('docHit16');selected=el
+   if(!el)return
+   el.classList.add('docHit16')
+   el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+  }
+  if(headings.length){
+   outline.hidden=false;outline.add(new Option('目录 · '+headings.length+' 节',''))
+   headings.forEach((h,i)=>outline.add(new Option(h.textContent,String(i))))
+   outline.onchange=()=>{
+    find.value='';search()
+    if(outline.value==='')preview.scrollTop=0
+    else reveal(headings[Number(outline.value)])
+   }
+  }
+  const step=by=>{
+   if(!found.length)return
+   position=(position+by+found.length)%found.length
+   reveal(found[position]);hits.textContent=(position+1)+' / '+found.length
+  }
+  const search=()=>{
+   const query=find.value.trim().toLowerCase()
+   found=query?cells.filter((_,i)=>index[i].includes(query)):[]
+   position=0;prev.disabled=next.disabled=found.length<2
+   if(found.length)step(0)
+   else{reveal(null);hits.textContent=query?'未找到':''}
+  }
+  find.oninput=()=>{outline.value='';search()}
+  find.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();step(e.shiftKey?-1:1)}}
+  prev.onclick=()=>step(-1);next.onclick=()=>step(1)
+ })
+ observer.observe(preview,{childList:true,subtree:true})
  viewMD('officePreview',doc.body)
 }
 let revision12

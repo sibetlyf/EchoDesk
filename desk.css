@@ -131,3 +131,21 @@ body.rail #navigation button{justify-content:center;padding:0}
 
 #answerTip:not(:empty){margin:10px 0 13px;background:color-mix(in srgb,var(--ac) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--ac) 30%,var(--stroke));border-radius:14px;padding:9px 13px}#answerTip .answerHead15{margin:0;gap:10px}#answerTip .answerHead15 strong{color:var(--ac);font-size:.95em}#answerTip .answerHead15 span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:90px}#answerTip .answer15{margin:10px 0 0;padding:13px 16px;background:var(--panel)}@media(prefers-reduced-motion:no-preference){#answerTip .answer15{animation:answer-reveal .18s ease-out}@keyframes answer-reveal{from{opacity:.2;transform:translateY(-5px)}}}
 .compare15{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px}.answer15 .compare15 blockquote{display:grid;gap:7px;padding:11px 13px;background:var(--bg);border-radius:8px;color:var(--fg)}.compare15 button{justify-self:start;align-self:end;font-size:.91em}
+body dialog:has(#officePreview){width:min(940px,94vw);padding:22px 26px}
+.docHead16 strong{font-size:1.1em;overflow-wrap:anywhere}
+.docNav16{display:flex;align-items:center;gap:8px;margin:14px 0 10px}
+.docNav16 select{width:28%;max-width:270px}
+.docNav16 input{flex:1;min-width:90px}
+.docNav16 button{padding:7px 12px;background:var(--hover);color:var(--fg)}
+.docNav16 button:disabled{opacity:.48}
+.docNav16 small{color:var(--ac);white-space:nowrap}
+.formula16{border-left:3px solid var(--ac);padding:8px 12px;background:var(--tint);font-size:.93em;color:var(--fg);border-radius:4px}
+#officePreview{max-height:clamp(155px,calc(86vh - 315px),620px);background:var(--bg);scrollbar-gutter:stable;border:1px solid var(--stroke);padding:16px 20px}
+#officePreview .mdEcho{overflow:visible}
+#officePreview .mdEcho table{width:100%;display:table;overflow:visible;margin-bottom:24px}
+#officePreview :is(th,td){min-width:92px;overflow-wrap:anywhere}
+#officePreview th{color:var(--sub);background:var(--hover)}
+#officePreview .docHit16{color:var(--fg);background:var(--tint);box-shadow:inset 3px 0 var(--ac)}
+.docSave16{margin-top:16px;justify-content:flex-end}
+.docSave16 small{margin-right:auto}
+@media(max-width:620px){.docNav16{flex-wrap:wrap}.docNav16 select{width:100%;max-width:none}.docSave16{flex-wrap:wrap}.docSave16 small{width:100%}}

@@ -41,6 +41,11 @@ if __name__=='__main__':
     q='北斗增压阀'
     body='长笔记正文\n'*2500+q+'的验收标准是气压稳定。'
     with run(old,folder) as api:
+        # A fresh installation with the tour records dismissal only on explicit skip/finish.
+        # Pre-tour versions instead infer it on upgrade from existing meetings.
+        if api('state').get('welcome'):
+            api('tour',{})
+            assert not api('state')['welcome']
         a=api('notes',dict(title='设计附件',body=body))
         b=api('notes',dict(title='个人记录',body=q))
         api('knowledge',dict(id=a['id'],share=True))

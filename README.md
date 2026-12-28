@@ -1,6 +1,6 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.5.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.6.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
@@ -10,7 +10,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从 1.4.1 更新 | 运行交付目录中的 `EchoDesk-Setup-1.5.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
+| 首次安装或从 1.5.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.6.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 模型，先装 speech 和 people。到“音频与声纹”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -25,7 +25,13 @@
 
 如需自动代答，请单独授权本人声音并逐字试听。可以限定已登记的提问人。声音或原文有变化、当事人撤销或引用产生冲突时，助手停止此次代答。手动输入的问题只能生成建议。
 
-## 这个版本解决了什么
+## 用会议纪要交付进度表
+
+在“私人笔记 → 导入文档”打开 Excel，按姓名查找任务并核对公式提示。保存后可继续编辑或选择导出全文。保持“二级标题 + 表格”结构即可按工作表导出。Word 保留标题层级，PowerPoint 生成可编辑表格并为长表续页。
+
+![查找负责人和核对进度](docs/office16.png)
+
+## 其他常用功能
 
 - 历史发言使用 SQLite FTS5 索引，长主题可以跨越原来的 800 条范围。检索按完整主题和时间筛选，短主题限本场近期发言。
 - 第一段临时字幕按人声起点触发。入会填号后尽快复查，已提交的请求只读取状态，客户端无响应时交由用户核对。
@@ -51,11 +57,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.5.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.6.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.5.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.6.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -82,12 +88,12 @@ npm ci
 npm run build
 node docs/guide.mjs
 ./packaging/probe.ps1
-.venv/Scripts/python.exe -X utf8 -m unittest -v test_advisor test_canvas test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle
+.venv/Scripts/python.exe -X utf8 -m unittest -v test_office test_advisor test_canvas test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle
 ./packaging/build.ps1
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.5.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.6.0-x64.exe。
 
 ## 生成本机 Release
 
@@ -103,7 +109,9 @@ node docs/guide.mjs
 
 会中定稿在同一 SQLite 事务调用 radar.py，持久化带引用的文档、日历和进度候选。copilot.py 独立处理提问、检索、过期和取消。personal_voice.py 仅从独立授权样本生成语音。review.py 从完整录音生成新的候选，engine.py 在复核结束后归档。office.py 负责内容级转换。
 
-新增 tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.4.1 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
+tests/office_ui.py 用生成的三张工作表验证隐藏表处理、目录查找、私人保存和 Excel 下载。tests/office_native.py 仅打开测试生成的文件，遇到已有 Office 实例时跳过对应应用。
+
+tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.5.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
 
 长会议性能使用 tests/scale.py 复现。同步接口首次返回全量状态，此后携带同一会议的 cursor 作为 since 按变更拉取。passages.py 使用 SQLite FTS5 trigram 索引已共享的笔记，首次启动自动建索引。当前打包环境 SQLite 3.45.3 在长笔记替换时使用 FTS5 secure-delete 会导致索引完整性检查失败，所以索引使用标准删除标记，数据库保留 PRAGMA secure_delete=ON。取消共享会立即使笔记不可检索，不承诺抹除磁盘、WAL 或备份中的残留数据。
 

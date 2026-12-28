@@ -1262,10 +1262,11 @@ def document_read():
     import office
     f=request.files['file']
     try:
-        body=office.read(f.filename,f.stream.read(office.MAX_BYTES+1))
+        stats={}
+        body=office.read(f.filename,f.stream.read(office.MAX_BYTES+1),stats)
     except ValueError:raise
     except Exception as exc:raise ValueError('无法读取文档，请检查格式、加密状态或另存为新版格式') from exc
-    return jsonify(title=Path(f.filename).stem[:150],body=body)
+    return jsonify(title=Path(f.filename).stem[:150],body=body,stats=stats)
 
 @app.post('/api/document/export')
 def document_export():
