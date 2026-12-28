@@ -296,7 +296,7 @@ def select_tracks(data):
 
 
 def devices():
-    with pa.PyAudio() as audio:
+    with guard, pa.PyAudio() as audio:
         api=audio.get_host_api_info_by_type(pa.paWASAPI)['index']
         return [
             dict(id=d["index"], name=d["name"], loop=d["isLoopbackDevice"])
@@ -305,9 +305,12 @@ def devices():
         ]
 
 
+def speech_ready(cfg):
+    return bool(model_store.vad_path() and (cfg.get('cloudAudio') or model_store.ready(cfg['asr'])))
+
 def require_speech(cfg):
-    if not (model_store.BASE/'vad.onnx').is_file() or (not cfg.get('cloudAudio') and not model_store.ready(cfg['asr'])):
-        raise ValueError('尚未安装所选转写或断句模型，请在设置 → 本地模型库下载或导入语音包')
+    if not speech_ready(cfg):
+        raise ValueError('录音已保留。请在设置中启用云端转写或安装本地转写模型，再继续转写')
 
 def partial_due(end,step,elapsed=None):
     # Anchor the first draft to speech onset, not a wall-clock boundary on the device.
@@ -317,6 +320,19 @@ def partial_due(end,step,elapsed=None):
     return elapsed>=RATE and elapsed//RATE!=(elapsed-step)//RATE
 
 class Capture:
+    record_only = False
+
+    def defer(self, reason):
+        self.record_only=True
+        self.pending.clear()
+        self.partial.clear()
+        self.errors.append(reason+'，录音保留，可在结束后继续转写')
+
+    def new_detector(self):
+        if not self.record_only:
+            try:return detector(.38)
+            except Exception:self.defer('语音断句不可用')
+
     def __init__(self, mid, selected):
         self.mid = mid
         self.selected = selected
@@ -343,7 +359,7 @@ class Capture:
 
     def open(self):
         try:
-            require_speech(self.cfg)
+            if not speech_ready(self.cfg):self.defer('尚未配置转写服务')
             for track, index in self.selected.items():
                 if index=='default':
                     stream=default_audio.Follow(track)
@@ -421,7 +437,7 @@ class Capture:
                 pythoncom.CoUninitialize()
 
     def read_loop(self,stream,track,rate,channels):
-        vad = detector(.38)
+        vad = self.new_detector()
         base = 0
         was_paused = False
         try:
@@ -435,13 +451,13 @@ class Capture:
                             self.recovering.pop(track,None)
                             if stream.changed:
                                 self.enqueue(vad,track,base,True)
-                                vad=detector(.38)
+                                vad=self.new_detector()
                                 base=output.tell()
                                 stream.changed=False
                                 watch.log(self.mid,'device_back',track+' · 已跟随默认设备')
                     except (OSError, IOError):
                         self.enqueue(vad,track,base,True)
-                        vad=detector(.38)
+                        vad=self.new_detector()
                         base=output.tell()
                         if isinstance(stream,default_audio.Follow):
                             self.recovering[track]='等待系统默认设备'
@@ -456,7 +472,7 @@ class Capture:
                     paused = self.paused.is_set()
                     if paused and not was_paused:
                         self.enqueue(vad, track, base, True)
-                        vad = detector(.38)
+                        vad = self.new_detector()
                         base = output.tell()
                     was_paused = paused
                     if paused:
@@ -469,6 +485,7 @@ class Capture:
                     output.write(samples)
                     if output.tell()//RATE!=(output.tell()-len(samples))//RATE:output.flush()
                     self.frames[track] = output.tell()
+                    if self.record_only:continue
                     vad.accept_waveform(samples)
                     self.enqueue(vad, track, base, False)
                     if not self.cfg.get("cloudAudio") and vad.is_speech_detected() and self.work.empty() and partial_due(
@@ -487,6 +504,7 @@ class Capture:
             self.stop.set()
 
     def enqueue(self, vad, track, base, flush):
+        if self.record_only:return
         if flush:
             vad.flush()
         while not vad.empty():
@@ -494,6 +512,9 @@ class Capture:
             self.pending.pop(track, None)
             self.partial.pop(track, None)
             part = vad.front
+            if self.work.full():
+                self.defer('转写积压')
+                return
             self.work.put_nowait(
                 (track, base + part.start, np.array(part.samples, dtype="float32"))
             )
@@ -504,13 +525,15 @@ class Capture:
         try:
             for reader in self.readers:
                 reader.start()
-            if not self.cfg.get('cloudAudio'):
+            if not self.record_only and not self.cfg.get('cloudAudio'):
                 # Record from the first frame while preparing the selected ASR in this worker.
                 import speech
-                with speech.lock:speech.recognizer(self.cfg['language'],self.cfg['asr'])
+                try:
+                    with speech.lock:speech.recognizer(self.cfg['language'],self.cfg['asr'])
+                except Exception:self.defer('本地转写加载失败')
             while any(t.is_alive() for t in self.readers) or not self.work.empty():
                 try:
-                    if self.work.empty() and self.pending and not self.paused.is_set():
+                    if not self.record_only and self.work.empty() and self.pending and not self.paused.is_set():
                         try:
                             track=next(iter(self.pending.copy()))
                             generation,samples=self.pending.pop(track)
@@ -530,8 +553,10 @@ class Capture:
                     job = self.work.get(timeout=0.035)
                 except queue.Empty:
                     continue
+                if self.record_only:continue
                 self.decoding=True
                 try:decode(self.mid, *job, self.bank, self.cfg)
+                except Exception:self.defer('云端转写失败' if self.cfg.get('cloudAudio') else '本地转写失败')
                 finally:self.decoding=False
         except Exception as exc:
             self.errors.append(str(exc))
@@ -675,7 +700,7 @@ def local_models():
         "CAM++ · 声纹": ["speaker.onnx"],
         "Pyannote · 分离": ["segmentation.onnx"],
     }.items():
-        paths = [model_store.BASE / file for file in files]
+        paths = [(model_store.vad_path() or model_store.BASE/file) if file=='vad.onnx' else model_store.BASE/file for file in files]
         inventory[name] = (
             round(sum(p.stat().st_size for p in paths) / 1048576, 1)
             if all(p.is_file() for p in paths)
@@ -737,6 +762,10 @@ def first_tour():
         c.execute("update onboarding set dismissed=1 where id=1")
     return jsonify(ok=True)
 
+@app.get('/api/detections')
+def detections():
+    return jsonify(watch.alerts())
+
 @app.get("/api/state")
 def state():
     mid = request.args.get("id", "")
@@ -770,7 +799,7 @@ def state():
                 where l.m=? order by j.line desc limit 1""",(mid,))) if mid and cfg['agent'] else [],
             model=cfg["model"] if cfg["provider"]!="rules" else "",
             shared=None if not cursor.dirty('notes') else [r[0] for r in c.execute('select nid from library')],
-            audioReady=(cfg.get("cloudAudio") or model_store.ready(cfg["asr"])) and (model_store.BASE/"vad.onnx").is_file(),
+            audioReady=speech_ready(cfg),recordOnly=getattr(current,'record_only',False),
             settings=cfg,modelStatus=engine.transport_status(cfg),
             hotkeyStatus=desktop_voice.status,
             notes=None if not cursor.dirty('notes') else rows(c, "select * from notes order by updated desc,id desc"),
@@ -831,7 +860,6 @@ def create():
     title = request.form.get("title", "").strip() or time.strftime("会议 %m/%d %H:%M")
     mode = request.form["mode"]
     if mode == "file":
-        with db() as c:require_speech(engine.settings(c))
         destination = audio_path(mid, "file")
         try:
             with closing(request.files["file"]) as upload:
@@ -1298,6 +1326,14 @@ def calendar():
     )
 
 
+@app.post('/api/tts/test')
+def tts_test():
+    with db() as c:
+        old=engine.settings(c)
+        cfg=dict(cloudTTS=True,**{k:request.json.get(k,'') for k in ('ttsURL','ttsVoice','ttsModel')})
+        cloud_audio.configure_tts(c,cfg,old,request.json,False)
+    return send_file(io.BytesIO(cloud_audio.synth('你好，这是会议助手的试听语音。',cfg)),mimetype='audio/wav')
+
 @app.post('/api/audio/test')
 def audio_test():
     d=request.json
@@ -1325,7 +1361,7 @@ def preferences(op):
             raise ValueError('正在录制，结束后再更改语音传输方式')
         before=engine.settings(c)
         cfg = engine.configure(c, request.json, op == "save")
-        if op=='save' and (not cfg['agent'] or any(before[k]!=cfg[k] for k in ('recall','knowledge','styleLocal','threshold'))):
+        if op=='save' and (not cfg['agent'] or request.json.get('ttsToken') or request.json.get('audioToken') or any(before[k]!=cfg[k] for k in ('recall','knowledge','styleLocal','threshold','cloudAudio','audioURL','audioModel','cloudTTS','ttsURL','ttsModel','ttsVoice'))):
             live.reset()
             c.execute("delete from live_jobs where phase='草稿'")
     if op == "test":
@@ -1885,14 +1921,19 @@ def assistant():
         else:abort(404)
         return jsonify(ok=True)
     with db() as c:
+        remote=engine.settings(c)['cloudTTS']
         profile=c.execute('select created from personal').fetchone()
         askers=[r[0] for r in c.execute("select distinct name from voices where space=? order by name",(SPACE,))]
         recent=copilot.reply_context.present(c,rows(c,"""select j.*,l.m,l.speaker,l.text,m.title,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
               left join grounding g on g.line=j.line left join lines e on e.id=g.ref
               join meetings m on l.m=m.id where (?='' or l.m=?) order by j.line desc limit 15""",(request.args.get('mid',''),)*2))
     cap=current
-    return jsonify(askers=askers,created=profile[0] if profile else '',script=personal_voice.script,ready=personal_voice.ready(),
-        routes=personal_voice.routes() if profile else [],recent=recent,grant=live.info(),mid=cap.mid if cap and live.active(cap.mid) else '')
+    # PortAudio enumeration must not race device refresh after saving settings.
+    with guard:
+        try:routes=personal_voice.routes() if profile or remote else []
+        except OSError:routes=[]
+    return jsonify(askers=askers,created=profile[0] if profile else '',script=personal_voice.script,cloudTTS=remote,ready=remote or personal_voice.ready(),
+        routes=routes,recent=recent,grant=live.info(),mid=cap.mid if cap and live.active(cap.mid) else '')
 
 @app.post('/api/enroll')
 def enroll():

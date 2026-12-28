@@ -111,6 +111,8 @@ class Life:
     last:str=''
     grace:int=90
     ended_cleanly:bool=False
+    notice:str=''
+    label:str=''
     def step(self,signal,now):
         self.count=self.count+1 if signal==self.last else 1
         self.last=signal
@@ -207,6 +209,11 @@ class Supervisor:
                 life=self.lives[key]
                 left=max(0,int(life.grace-(time.monotonic()-life.since)+.999)) if life.phase=='gap' else None
                 return dict(phase=life.phase,key=key,remaining=left)
+    def alerts(self):
+        with self.lock:
+            return [dict(id=v.notice,key=k,name=v.label,mid=self.bindings.get(k,''))
+                    for k,v in self.lives.items() if v.notice and v.phase=='active' and v.last=='live']
+
     def apply(self,key,name,mode,signal,now,grace,options):
         with self.lock:
             life=self.lives.setdefault(key,Life())
@@ -222,6 +229,8 @@ class Supervisor:
             action=life.step(signal,now)
             if not action:return
             if action=='start':
+                life.notice='' if pending else str(time.monotonic_ns())
+                life.label=name
                 if pending:
                     self.bindings[key]=self.pending.pop(key)
                     self.log(pending,'bound',name+' · 手动记录已关联通话')

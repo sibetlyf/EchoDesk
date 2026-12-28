@@ -1,4 +1,4 @@
-"""UI tests with loopback only except the optional real VAD download."""
+"""UI tests with loopback only except the optional real SenseVoice download."""
 import tempfile,time,sys,os
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
@@ -29,8 +29,9 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     expect(p.locator('#packs12 .rule').first).to_be_visible()
     p.select_option('#speechSource12','china')
     p.screenshot(path='test-output/model-library20.png')
-    if '--offline' not in sys.argv:
-        pack='speech' if '--speech' in sys.argv else 'vad'
+    assert not p.locator('[data-action=download12][data-id=vad]').count()
+    if '--speech' in sys.argv:
+        pack='speech'
         with p.expect_response(lambda r:r.url.endswith('/api/packs') and r.request.method=='POST') as response:
             p.locator(f'[data-action=download12][data-id={pack}]').click()
         assert response.value.ok

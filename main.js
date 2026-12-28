@@ -112,6 +112,8 @@ function meeting(){
  const m=current()
  if(!m)return empty('未找到会议')
  return '<div id="meeting-header"></div>'+
+ (state.recordOnly&&['录制中','已暂停'].includes(m.status)?'<p class="warn" role="status">仅录音 · 实时转写不可用。结束后配置云端或本地转写，再点「继续转写」。</p>':'')+
+ (m.status==='已中断'?button('配置转写服务','speechSettings','','soft'):'')+
  (m.error&&!(state.connection&&['通话信号中断，等待重连','通话恢复，仍保留手动暂停'].includes(m.error))?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
  (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
@@ -266,8 +268,8 @@ function settingsPage(){
  const input=(label,key,type='text')=>'<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+escapeText(c[key])+'"></label>'
  return heading('设置','模型、音频设备与自动化',button('测试语言模型','testConfig')+button('保存设置','saveConfig','','primary'))+
  '<div class="configTabs">'+['语言模型','语音转写','本地模型库','自动化与快捷键'].map((v,i)=>button(v,'configTab',[0,1,3,2][i])).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="config20" data-tab="0"><article><h2>语言模型</h2><p class="muted">负责整理纪要、提取信息和问答。语音识别请在「语音转写」单独设置。</p><label>服务商<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['arkplan','火山方舟 · Agent Plan'],['deepseek','DeepSeek'],['openai','OpenAI'],['anthropic','Anthropic · Claude'],['compatible','自定义服务'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom"><label id="protocolBox">接口协议<select name="protocol"></select></label>'+input('接口地址','endpoint')+input('模型名称','model')+button('探测可用模型','probeModels','','soft')+'<select id="availableModels" aria-label="可用模型" hidden></select>'+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div><small>使用远程模型时，相关会议文本和问题将发送至上方服务。探测模型仅请求目录。</small></div><p class="muted" id="modelHint"></p>'+check('semantic','Agent 对新增定稿转写进行语义补充，发送原话和说话人至所选模型，仅生成待核对建议',c.semantic)+'<p class="muted">'+escapeText(state.modelStatus||'')+'</p><details><summary>检查本机运行环境</summary><div id="inventory">检查中…</div></details></article>'+
- '<aside><h3>在本机运行</h3><p>录音和声纹模型独立安装。下载语言模型后，在模型库点击选用并保存。</p>'+button('管理本地模型','configTab',3,'soft')+'</aside></section><section data-tab="3" hidden class="library20"><article id="packs12"></article><article><h2>语言模型 · Ollama</h2><div id="llm-store"></div></article><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('planModel','允许模型规划会后和手动任务，发送目标、标题、近期原话和工具命中数。历史与文档原文留在本机',c.planModel)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><div class="row"><button type="button" data-action="useProject18">填入项目跟进模板</button><button type="button" class="soft" data-action="preview18">用示例会议预览</button></div><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
- '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden class="config20"><article><h2>会议语音转写</h2><label>转写服务<select id="audioService">'+[['local','本地识别'],['aliyun','阿里百炼 · Paraformer WSS'],['openai','OpenAI · Audio Transcriptions'],['custom','自定义 · 兼容 Audio Transcriptions']].map(([k,t])=>option(k,t,!c.cloudAudio?'local':c.audioURL.startsWith('wss://')?'aliyun':c.audioURL==='https://api.openai.com/v1/audio/transcriptions'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudAudio" '+(c.cloudAudio?'checked':'')+'><div id="audioRemote" '+(c.cloudAudio?'':'hidden')+'>'+input('完整接口地址 · HTTPS 或百炼北京 WSS','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。测试时仅发送一秒合成静音。</small>'+button('测试语音接口','audioTest','','soft')+'<p role="status" id="audioResult"></p></div><div id="model-center"></div>'+button('下载语音模型','configTab',3,'link')+'</article><article><h2>设备与声纹</h2><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
+ '<aside><h3>在本机运行</h3><p>录音无需安装模型。下载语言模型后，在模型库点击选用并保存。</p>'+button('管理本地模型','configTab',3,'soft')+'</aside></section><section data-tab="3" hidden class="library20"><article id="packs12"></article><article><h2>语言模型 · Ollama</h2><div id="llm-store"></div></article><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('planModel','允许模型规划会后和手动任务，发送目标、标题、近期原话和工具命中数。历史与文档原文留在本机',c.planModel)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><div class="row"><button type="button" data-action="useProject18">填入项目跟进模板</button><button type="button" class="soft" data-action="preview18">用示例会议预览</button></div><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
+ '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden class="config20"><article><h2>会议语音转写</h2><label>转写服务<select id="audioService">'+[['local','本地识别'],['aliyun','阿里百炼 · Paraformer WSS'],['openai','OpenAI · Audio Transcriptions'],['custom','自定义 · 兼容 Audio Transcriptions']].map(([k,t])=>option(k,t,!c.cloudAudio?'local':c.audioURL.startsWith('wss://')?'aliyun':c.audioURL==='https://api.openai.com/v1/audio/transcriptions'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudAudio" '+(c.cloudAudio?'checked':'')+'><div id="audioRemote" '+(c.cloudAudio?'':'hidden')+'>'+input('完整接口地址 · HTTPS 或百炼北京 WSS','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>已内置断句，无需下载本地语音包。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。测试时仅发送一秒合成静音。</small>'+button('测试语音接口','audioTest','','soft')+'<p role="status" id="audioResult"></p></div><h2>语音合成 · TTS</h2><label>代答声音<select id="ttsService">'+[['local','本地 · 本人授权拟声'],['aliyun','阿里百炼 · CosyVoice WSS'],['openai','OpenAI · Speech'],['custom','自定义 · 兼容 Audio Speech']].map(([k,t])=>option(k,t,!c.cloudTTS?'local':c.ttsURL.startsWith('wss://')?'aliyun':c.ttsURL==='https://api.openai.com/v1/audio/speech'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudTTS" '+(c.cloudTTS?'checked':'')+'><div id="ttsRemote" '+(c.cloudTTS?'':'hidden')+'>'+input('合成接口地址','ttsURL')+input('合成模型','ttsModel')+input('服务商音色 ID','ttsVoice')+'<label>合成密钥<input type="password" name="ttsToken" autocomplete="off" placeholder="同地址留空保留，切回本地即删除"></label><small>合成会发送回复文字。云转写开启且缺少 SenseVoice 时，代答回听会发送合成音频到转写服务。测试仅发送固定短句。</small>'+button('合成试听','ttsTest','','soft')+'<audio id="ttsSample" controls hidden></audio><p role="status" id="ttsResult"></p></div><div id="model-center"></div>'+button('下载语音模型','configTab',3,'link')+'</article><article><h2>设备与声纹</h2><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
 }
 let configTab='0'
 function switchConfig(id){
@@ -401,7 +403,23 @@ async function extra(action,id){
   await json('room/'+mid+'/line',{text:$('manual').value})
   roomDraft='';await refresh()
  }
+ if(action==='speechSettings'){await go('settings');return switchConfig('1')}
  if(action==='configTab')return switchConfig(id)
+ if(action==='ttsTest'){
+  const f=$('config').elements,out=$('ttsResult'),player=$('ttsSample')
+  out.textContent='正在合成…'
+  player.hidden=true
+  if(player.src){player.pause();URL.revokeObjectURL(player.src)}
+  try{
+   const resp=await api('tts/test',Object.fromEntries(['ttsURL','ttsModel','ttsVoice','ttsToken'].map(k=>[k,f[k].value])))
+   const blob=await resp.blob()
+   if(!player.isConnected)return
+   player.src=URL.createObjectURL(blob)
+   player.hidden=false
+   out.textContent='合成成功，点击播放试听。保存后生效。'
+  }catch(e){out.textContent=e.message}
+  return
+ }
  if(action==='audioTest'){
   const f=$('config').elements
   $('audioResult').textContent='正在验证语音接口…'
@@ -426,12 +444,12 @@ async function extra(action,id){
  }
  if(action==='probeModels'){
   const form=$('config'),sel=$('availableModels'),status=$('connection')
-  const signature=()=>JSON.stringify([...new FormData(form)])
-  const before=signature()
+  const discovery=()=>({...Object.fromEntries([...new FormData(form)].filter(([k])=>['provider','endpoint','protocol','key','planModel'].includes(k))),clearKey:form.elements.clearKey.checked})
+  const data=discovery(),before=JSON.stringify(data)
   sel.hidden=true;status.textContent='正在读取服务模型列表，不发送会议内容…'
   try{
-   const {models}=await json('settings/discover',{...Object.fromEntries(new FormData(form)),clearKey:form.elements.clearKey.checked})
-   if(!sel.isConnected||signature()!==before){status.textContent='配置已变，请重新探测';return}
+   const {models}=await json('settings/discover',data)
+   if(!sel.isConnected||JSON.stringify(discovery())!==before){status.textContent='配置已变，请重新探测';return}
    sel.replaceChildren(new Option('选择服务返回的模型…',''),...models.map(x=>new Option(x,x)))
    sel.hidden=!models.length
    status.textContent=models.length?'发现 '+models.length+' 个模型，请选择后测试连接。':'未列出模型，请手填 ID'
@@ -527,7 +545,7 @@ async function refresh(full=true){
  recordingView(state)
  if(full||!old){render();return}
  if(page==='meeting'){
-  if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||old.reports!==state.reports){render();return}
+  if(old.recordOnly!==state.recordOnly||old.meetings.find(m=>m.id===mid)?.status!==current()?.status||old.reports!==state.reports){render();return}
   answerView()
   if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
   if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
@@ -953,6 +971,15 @@ document.addEventListener('change',e=>{
  if(e.target.id==='availableModels'&&e.target.value)$('config').elements.model.value=e.target.value
  if(e.target.id==='provider')providerChanged()
  if(e.target.name==='endpoint'||e.target.name==='key')$('availableModels').hidden=true
+ if(e.target.id==='ttsService'){
+  const v=e.target.value,f=$('config').elements
+  f.cloudTTS.checked=v!=='local';$('ttsRemote').hidden=!f.cloudTTS.checked
+  f.ttsURL.value=v==='aliyun'?'wss://dashscope.aliyuncs.com/api-ws/v1/inference':v==='openai'?'https://api.openai.com/v1/audio/speech':''
+  f.ttsModel.value=v==='aliyun'?'cosyvoice-v2':v==='openai'?'gpt-4o-mini-tts':''
+  f.ttsVoice.value=v==='aliyun'?'longxiaochun':v==='openai'?'alloy':''
+  f.ttsToken.value='';$('ttsResult').textContent=''
+  $('ttsSample').pause();$('ttsSample').hidden=true
+ }
  if(e.target.id==='audioService'){
   const v=e.target.value,f=$('config').elements
   f.cloudAudio.checked=v!=='local';$('audioRemote').hidden=!f.cloudAudio.checked

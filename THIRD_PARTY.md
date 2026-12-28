@@ -23,3 +23,5 @@
 - Microsoft.Web.WebView2 SDK 1.0.2210.55 的 WinForms、Core 和 x64 Loader，许可随程序 native/WebView2-LICENSE.txt 分发。系统 WebView2 Runtime 单独提供。
 
 - DSH mcp-client 工具适配器来自相同固定提交，MIT。@modelcontextprotocol/client、core 2.2.0 及传递依赖的许可随包保存在 _internal/dsh。websocket-client 1.9.0 许可随包保存在 _internal。
+
+Silero VAD 6.2.3 · Copyright (c) 2020-present Silero Team · MIT · Silero-VAD-LICENSE.txt · https://github.com/snakers4/silero-vad/tree/5cd7945676eb32225748052e2e6a0580e4686a08 · bundled ONNX SHA-256 1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3.

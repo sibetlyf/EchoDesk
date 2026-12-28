@@ -12,6 +12,22 @@ import requests
 from runtime_paths import ROOT,MODEL_HOME
 
 BASE = MODEL_HOME
+from functools import lru_cache
+VAD_META = json.loads((ROOT / 'optional.json').read_text('utf8'))['speech']['vad.onnx']
+
+@lru_cache(maxsize=8)
+def _valid_vad(path, modified):
+    return verified(path, VAD_META)
+
+def vad_path():
+    for path in (ROOT/'builtin/vad.onnx', ROOT/'models/vad.onnx', BASE/'vad.onnx'):
+        try:
+            if _valid_vad(path, path.stat().st_mtime_ns):
+                return path
+        except OSError:
+            continue
+    return None
+
 CATALOG = json.loads((ROOT / "asr_models.json").read_text("utf8"))
 guard = threading.Lock()
 jobs = {}

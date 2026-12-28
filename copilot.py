@@ -88,9 +88,12 @@ def validate_text(alias,q,a):
     if not 3<=len(norm(a))<=36 or risk.search(alias+q+a) or ask.search(a) or re.search(r'[\r\n<>]',a):
         raise ValueError('仅允许简短事实答复，涉及敏感内容或承诺请本人处理')
 
-def verify(text,wav):
+import cloud_audio
+
+def verify(text,wav,cfg=None):
     x,sr=sf.read(io.BytesIO(wav),dtype='float32')
-    actual=speech.transcribe(voice.resample_poly(x,16000,sr),'zh','')
+    samples=voice.resample_poly(x,16000,sr)
+    actual=cloud_audio.transcribe(samples,dict(cfg,dictionary='',language='zh')) if cfg else speech.transcribe(samples,'zh','')
     if norm(actual)!=norm(text):raise ValueError('回听识别与批准文本不一致，已阻止代答。请试听或调整措辞后重试')
 
 class Assistant:
@@ -107,17 +110,27 @@ class Assistant:
         cap=self.capture()
         return bool(cap and cap.mid==mid and 'system' in cap.selected and not cap.paused.is_set()
             and not cap.stop.is_set() and not cap.recovering and not cap.network_hold)
+    def check_audio(self,message,wav):
+        if speech.model_store.ready('sensevoice'):return verify(message,wav)
+        with self.db() as c:
+            cfg=engine.settings(c)
+            if not (cfg['cloudAudio'] and cfg['cloudTTS']):raise ValueError('请启用回听校验')
+            cloud_audio.private(c,cfg)
+        verify(message,wav,cfg)
     def sample(self,answer):
         message='这是智能助手，'+answer.strip()
         epoch=self.serial
         token=''
-        available=speech.model_store.ready('sensevoice')
+        with self.db() as c:
+            cfg=engine.settings(c)
+            if cfg['cloudTTS']:cloud_audio.tts_private(c,cfg)
+        available=speech.model_store.ready('sensevoice') or (cfg['cloudTTS'] and cfg['cloudAudio'])
         # Synthesis can vary, even for identical prompts. Generate before the meeting turn.
-        for punctuation in ('，','。','， '):
+        for punctuation in (('，',) if cfg['cloudTTS'] else ('，','。','， ')):
             if epoch!=self.serial:raise ValueError('已撤销，请重新试听')
-            wav=voice.synth(self.db,'这是智能助手'+punctuation+answer.strip())
+            wav=cloud_audio.synth(message,cfg) if cfg["cloudTTS"] else voice.synth(self.db,'这是智能助手'+punctuation+answer.strip())
             if not available:break
-            try:verify(message,wav)
+            try:self.check_audio(message,wav)
             except ValueError:continue
             token=secrets.token_hex(16)
             break
@@ -148,7 +161,7 @@ class Assistant:
         if not saved or not saved[0] or saved[0]!=data.get('preview') or saved[1]!=msg or time.monotonic()>saved[3]:
             raise ValueError('请先生成并试听同一条回复，5 分钟内确认')
         wav=saved[2]
-        verify(msg,wav)
+        self.check_audio(msg,wav)
         with self.lock:
             if epoch!=self.serial or not self.active(mid):raise ValueError('本次授权失效，请重新核对')
             self.grant=dict(mid=mid,asker=asker,identity=identity,question=q,cue=norm(alias+q),answer=msg,route=data['route'],wav=wav,base=base,

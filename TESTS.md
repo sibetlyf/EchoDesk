@@ -1,3 +1,12 @@
+# EchoDesk 1.13.0 · Windows x64 验收
+
+EchoDesk-Setup-1.13.0-x64.exe 共 162,961,821 字节，SHA-256 为 `a9e77a872e7115038a3ef0262eed627b19b95a96bb3bd56ee4da9df6b134f0da`。未签名评估版。
+
+- 134 项回归通过，含百炼 WebSocket 合成事件、失败处理、密钥更换及清除。冷启动空模型目录仅有内置 VAD 就绪，五个离线包均可导入。
+- tests/continuity.py 使用受控 Windows 会议窗口与录音回放，在 Edge 验证等待、入会、断线接续和结束。第二场从弹窗选择预约，模拟缺少识别模型，落盘 WAV 后用真实 SenseVoice 补转，核对文本和场次数量。
+- tests/speech_ui.py 使用空模型目录的成品与本机 HTTP 服务，验证独立的 ASR/TTS 密钥、合成试听、保存后代答回听及并发设备读取。设备枚举并发时曾出现连接中断，加入互斥后复测通过。未调用付费接口，未验证服务商账号、实际音色或真人多人会议。
+- tests/actions_ui.py 在语言模型探测期间更改无关的语音字段，确认仍可选用探测结果。本地拟声代答试验仅输出到内存。安装器验证自定义路径、启动、修复及卸载，保留用户数据。
+
 # EchoDesk 1.12.2 · Windows x64 验收
 
 EchoDesk-Setup-1.12.2-x64.exe 共 161,072,942 字节，SHA-256 为 `c67f265c0e53dcc0598d9ef4a04adbad49ec7bc41855703aa9a2fe75516bc918`。未签名评估版。

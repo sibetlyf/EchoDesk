@@ -169,7 +169,7 @@ export function Home({state:s,calendar}){
  {!editing&&<Welcome initial={s.welcome&&!s.meetings.length&&!s.recording} hasModel={s.audioReady} Markdown={Markdown}/>}
  {editing&&<div className="tips11">拖动六点手柄混排，拖动右侧、底边或右下角调整大小。按 Shift 和方向键也可缩放。<button onClick={()=>{before(source.current);save(empty())}}>恢复默认布局</button></div>}
  {active&&!active.mid&&!s.recording&&<div className="tips11"><strong>{active.name}</strong>　{active.custom?'已启动，需确认是否为会议':'发现会中活动'}<span className="fill11"/>{button('ignoreSignal','忽略',null,active.key)}{button('monitorRoom','确认记录',Mic,active.key,'soft')}</div>}
- {s.audioReady===false&&<div className="tips11"><AudioLines/>转写模型尚未安装。可先记录文字会议，或在设置里下载、导入语音包。{button('settings','配置模型',Settings2)}</div>}
+ {s.audioReady===false&&<div className="tips11"><AudioLines/>本地转写模型尚未安装。可直接入会录音，结束后补转，也可启用云端转写。{button('speechSettings','配置转写',Settings2)}</div>}
  {s.recording&&<div className="tips11"><Radio/>正在记录，离开首页仍会继续。{button('meeting','返回会议',ArrowUpRight,s.meetings.find(m=>['已暂停','录制中'].includes(m.status))?.id)}{button('pin','置顶小窗',PanelsTopLeft)}</div>}
  <Grid key={[cols,rev,...ids].join(':')} ids={ids} layout={source.current} s={s} calendar={calendar} watch={watch} cols={cols} commit={commit} remove={toggle} fold={fold} resize={resize} editing={editing}/>
  {!s.meetings.length&&<div className="start11"><NotebookPen/><div><h3>记录第一场会议</h3><p>导入录音或粘贴文字，纪要卡片就会出现在这里。</p></div><span className="fill11"/>{button('new','导入会议',Upload)}{button('offline','开始记录',Mic,'','soft')}</div>}

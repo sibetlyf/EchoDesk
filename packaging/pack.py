@@ -18,7 +18,11 @@ assert (base/'_internal/CallProbe.exe').is_file()
 assert not (base/'_internal/models').exists()
 for name in ['node.exe','loop.mjs','DSH-LICENSE.txt','Node-LICENSE.txt']:
     assert (base/'_internal/dsh'/name).read_bytes()==(Path('build/dsh')/name).read_bytes()
+vad=base/'_internal/builtin/vad.onnx'
+assert hashlib.sha256(vad.read_bytes()).hexdigest()=='1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3'
+assert (base/'_internal/Silero-VAD-LICENSE.txt').is_file()
 for path in base.rglob('*'):
+    if path==vad and not path.is_symlink():continue
     assert not path.is_symlink() and not path.name.endswith(('.sqlite','.log','.env','.db','.onnx','.gguf','.echomodel')),path
 subprocess.run([compiler,'--quiet',str(script)],check=True)
 installer=Path('release')/f'EchoDesk-Setup-{version}-x64.exe'

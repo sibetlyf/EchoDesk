@@ -9,6 +9,11 @@ foreach($pkg in 'soundcard'){
     Copy-Item -LiteralPath $license.FullName -Destination "$base/$pkg-LICENSE.txt" -Force
 }
 Copy-Item .venv/Lib/site-packages/websocket_client-1.9.0.dist-info/licenses/LICENSE -Destination "$base/websocket-client-LICENSE.txt" -Force
+New-Item -ItemType Directory -Force -Path "$base/builtin"|Out-Null
+$vad="$base/builtin/vad.onnx"
+if(Test-Path 'models/vad.onnx'){ Copy-Item models/vad.onnx $vad -Force }
+else { Invoke-WebRequest 'https://raw.githubusercontent.com/snakers4/silero-vad/5cd7945676eb32225748052e2e6a0580e4686a08/src/silero_vad/data/silero_vad.onnx' -OutFile $vad }
+if((Get-FileHash $vad).Hash -ne '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3'){throw 'Invalid Silero VAD'}
 & node docs/guide.mjs
 if($LASTEXITCODE){throw "Guide generation failed"}
 Copy-Item docs/guide.js,build/guide.html,RELEASE.md -Destination $base -Force

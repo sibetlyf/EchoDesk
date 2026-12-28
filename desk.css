@@ -171,3 +171,7 @@ body,button,input,select,textarea{font-family:"Segoe UI","Microsoft YaHei UI","M
 .modeKeys kbd{float:right;padding:1px 7px;background:#9563db20;border-radius:5px;font:inherit;font-size:.86em}
 .modeKeys p,.voiceHero p{color:var(--muted)}#micLevel{accent-color:#955aff}
 #availableModels{margin-top:8px;width:100%}
+
+#activeCall{position:fixed;top:54px;right:24px;width:min(340px,85vw);z-index:9999;padding:20px;border:1px solid #aa72ed88;box-shadow:0 14px 54px #0005;background:#18161e;color:#fff;overflow-wrap:anywhere;border-radius:16px}
+.day #activeCall{background:white;color:#272333}
+@media(prefers-reduced-motion:no-preference){#activeCall{animation:callIn .22s ease-out}@keyframes callIn{from{opacity:0;transform:translateY(-10px)}}}

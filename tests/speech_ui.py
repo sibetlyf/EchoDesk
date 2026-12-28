@@ -1,0 +1,67 @@
+"""Packaged empty-model install, cloud ASR and TTS via loopback only."""
+import sys,io,json,tempfile,threading,wave
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from playwright.sync_api import sync_playwright,expect
+from upgrade_local import run
+
+seen=[]
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body=self.rfile.read(int(self.headers['Content-Length']))
+        if self.path=='/tts':
+            assert self.headers.get('Authorization')=='Bearer TTS-test-only'
+            data=json.loads(body)
+            assert data['voice']=='alloy' and data['response_format']=='wav'
+            buf=io.BytesIO()
+            with wave.open(buf,'wb') as wav:
+                wav.setparams((1,2,24000,0,'NONE',''))
+                wav.writeframes(bytes(48000))
+            out=buf.getvalue()
+        else:
+            assert self.path=='/asr' and self.headers.get('Authorization')=='Bearer ASR-test-only'
+            assert b'RIFF' in body
+            out=json.dumps({'text':'这是智能助手，明天开会。'}).encode()
+        seen.append(self.path)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(out)
+
+server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}'
+with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 else '',tmp) as api,sync_playwright() as pw:
+    b=pw.chromium.launch(channel='msedge',headless=True)
+    p=b.new_page(viewport={'width':1440,'height':940})
+    p.set_default_timeout(9500)
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.goto(api.base)
+    p.get_by_text('跳过引导',exact=True).first.click()
+    def action(name):p.locator(f'[data-action="{name}"]:visible').first.click()
+    def field(name):return p.locator(f'#config [name="{name}"]')
+    p.locator('#navigation [data-action=settings]').click()
+    p.locator('.configTabs [data-id="1"]').click()
+    for prefix,path in [('audio','asr'),('tts','tts')]:
+        p.select_option('#'+prefix+'Service','aliyun')
+        assert field(prefix+'URL').input_value().startswith('wss://')
+        p.select_option('#'+prefix+'Service','openai')
+        field(prefix+'URL').fill(url+'/'+path)
+        field(prefix+'Token').fill(path.upper()+'-test-only')
+    field('audioConsent').check()
+    for path,name in [('audio/test','audioTest'),('tts/test','ttsTest'),('settings/save','saveConfig')]:
+        with p.expect_response('**/api/'+path) as resp:action(name)
+        assert resp.value.ok,resp.value.text()
+        if name=='ttsTest':expect(p.locator('#ttsSample')).to_be_visible()
+    state=api('state')
+    assert state['audioReady'] and state['settings']['cloudTTS'] and '-test-only' not in str(state)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:
+        replies=list(pool.map(api,['assistant','devices']*5))
+        assert all(reply['cloudTTS'] for reply in replies[::2])
+    response=p.evaluate("""async()=>{const r=await fetch('/api/assistant',{method:'POST',headers:{'X-Session':document.querySelector('meta[name=session]').content,'Content-Type':'application/json'},body:JSON.stringify({op:'sample',answer:'明天开会。'})});return [r.status,r.headers.get('X-Preview'),(await r.blob()).size]}""")
+    assert response[0]==200 and response[1] and response[2]>40000,response
+    assert not errors and seen==['/asr','/tts','/tts','/asr'],(errors,seen)
+    print('PASS bundled VAD, no local ASR or personal sample, separate credentials, test + saved cloud synthesis and recognition',seen)
+    b.close()
+server.shutdown()
+server.server_close()

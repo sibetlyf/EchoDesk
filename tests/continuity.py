@@ -105,8 +105,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             signal('live')
             eventually(lambda:app.watch.states['wemeet']['signal']=='live' and app.watch.states['wemeet']['phase']=='active')
             p.locator('#navigation [data-action=hub]').click()
-            action('detect')
-            p.locator('#dialog [data-action=monitorRoom][data-id=wemeet]').click()
+            p.locator('#activeCall [data-action=monitorRoom][data-id=wemeet]').click()
             expect(p.locator('#pendingRoom option')).to_have_count(3)
             p.locator('#pendingRoom').select_option(choices[0])
             action('pickRoom')
@@ -114,6 +113,28 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             expect(p.locator('#meeting-header')).to_contain_text('场次 0')
             with app.db() as c:
                 assert c.execute('select count(*) from meetings').fetchone()[0]==3
+            # No recognizer at join time. Replay captured speech and backfill after enabling ASR.
+            device.offset=0
+            p.locator('#capture summary').click()
+            p.locator('#capture [name=system]').select_option('')
+            p.locator('#capture [name=mic]').select_option('0')
+            p.locator('#capture [name=consent]').check()
+            with patch.object(app.model_store,'ready',return_value=False):
+                action('beginRoom')
+                expect(p.get_by_text('仅录音 ·',exact=False).first).to_be_visible()
+                eventually(lambda:device.offset>=len(audio)+16000,22)
+                signal('ended')
+                eventually(lambda:app.current is None)
+                assert app.audio_path(choices[0],'mic').stat().st_size>len(audio)
+                expect(p.locator('[data-action=resumeFile]')).to_be_visible()
+            action('resumeFile')
+            def restored():
+                with app.db() as c:
+                    return c.execute("select status from meetings where id=?",(choices[0],)).fetchone()[0]=='已整理'
+            eventually(restored)
+            with app.db() as c:
+                assert '公园' in ''.join(x[0] for x in c.execute('select text from lines where m=?',(choices[0],)))
+            print('PASS popup -> record only -> WAV -> actual SenseVoice backfill')
             assert not errors,errors
             print('PASS select one of two invitations, no extra meeting')
             print('PASS UIA + Edge + ASR, waiting, manual recording, gap, stable reconnect, ended, single transcript and note',round(elapsed,3),'s until UI active',events)

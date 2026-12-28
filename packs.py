@@ -1,10 +1,10 @@
-"""Optional model acquisition; the installer contains no weights."""
+"""Optional model acquisition; VAD is bundled."""
 from runtime_paths import ROOT,MODEL_HOME as home
 import hashlib,json,shutil,threading,tempfile,tarfile,zipfile,requests
 import model_store
 specs=json.loads((ROOT/'optional.json').read_text('utf8'))
 specs['vad']={'vad.onnx':specs['speech']['vad.onnx']}
-names={'voice':'本人授权拟声 · ZipVoice 中英双语','speech':'普通话与多语转写 · SenseVoice + VAD','people':'声纹与多人分离 · CAM++ + Pyannote','qwen':'本地纪要与问答 · Qwen 2.5 1.5B','whisper':'备用转写 · Whisper Tiny','vad':'单独下载语音断句 · VAD'}
+names={'voice':'本人授权拟声 · ZipVoice 中英双语','speech':'普通话与多语转写 · SenseVoice + VAD','people':'声纹与多人分离 · CAM++ + Pyannote','qwen':'本地纪要与问答 · Qwen 2.5 1.5B','whisper':'备用转写 · Whisper Tiny','vad':'内置语音断句 · VAD'}
 hf='https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/'
 gh='https://github.com/k2-fsa/sherpa-onnx/releases/download/'
 urls={
@@ -16,7 +16,7 @@ lock=threading.Lock()
 state={'status':'','busy':False,'progress':0}
 def inventory():
  return dict(**state,items=[dict(id=k,name=names[k],size=sum(m['size'] for m in v.values()),
-   ready=all(model_store.size(home/p)==m['size'] for p,m in v.items())) for k,v in specs.items()])
+   ready=all(model_store.size((model_store.vad_path() or home/p) if p=='vad.onnx' else home/p)==m['size'] for p,m in v.items())) for k,v in specs.items()])
 
 def copy_checked(source,path,meta,offset=0,total=1):
  h=hashlib.sha256()
@@ -120,6 +120,7 @@ def acquire(key,z=None,preferred='auto'):
    if z:
     if z.getinfo(name).file_size!=meta['size']:raise ValueError('模型与发布清单不符')
     with z.open(name) as file:copy_checked(file,path,meta,offset,total)
+   elif name=='vad.onnx' and meta==model_store.VAD_META and model_store.vad_path():continue
    elif not model_store.verified(home/name,meta):
     fetch(name,meta,path,offset,total,preferred)
    offset+=meta['size']

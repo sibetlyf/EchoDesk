@@ -8,6 +8,7 @@ class Models(BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.path=='/v1/models'
         assert self.headers['Authorization']=='Bearer dummy'
+        time.sleep(.45)  # let device settings finish loading during model discovery
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps({'data':[{'id':'alpha'},{'id':'beta'}]}).encode())
@@ -40,7 +41,9 @@ with ThreadingHTTPServer(('127.0.0.1',0),Models) as server,tempfile.TemporaryDir
     p.select_option('#provider','compatible')
     p.fill('[name=endpoint]',f'http://127.0.0.1:{server.server_port}/v1')
     p.fill('[name=key]','dummy')
-    with p.expect_response('**/api/settings/discover') as discovery:click('probeModels')
+    with p.expect_response('**/api/settings/discover') as discovery:
+        click('probeModels')
+        p.evaluate("document.querySelector('#config [name=ttsModel]').value='other-voice-model'")
     print(discovery.value.status,discovery.value.text()[:120],p.locator('#connection').text_content(),errors,flush=True)
     p.select_option('#availableModels','beta')
     expect(p.locator('[name=model]')).to_have_value('beta')

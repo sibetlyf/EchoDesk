@@ -73,10 +73,10 @@ def mono(samples, rate):
 
 
 def detector(silence=.42):
-    if not (MODELS/'vad.onnx').is_file():raise ValueError('请在设置 → 离线组件安装语音包或断句模型')
+    if not model_store.vad_path():raise ValueError('内置断句文件缺失或损坏，请修复安装')
     config = so.VadModelConfig()
     vad = config.silero_vad
-    vad.model = str(MODELS / "vad.onnx")
+    vad.model = str(model_store.vad_path())
     vad.threshold = 0.45
     vad.min_silence_duration = silence
     vad.min_speech_duration = 0.23

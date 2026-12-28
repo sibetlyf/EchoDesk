@@ -23,6 +23,7 @@ CLOUD = providers.CLOUD
 REMOTE = (*CLOUD, "compatible")
 DEFAULTS = dict(planModel=False, protocol="chat", semantic=False,
     cloudAudio=False,audioConsent=False,audioURL='',audioModel='',
+    cloudTTS=False,ttsURL='',ttsModel='',ttsVoice='',
     archive=True,
     recall=True,
     format='standard',
@@ -137,7 +138,9 @@ def configure(c, data, save):
         cfg["_key"] = secret(c)
     if cfg["provider"] in CLOUD and not cfg.get("_key"):
         raise ValueError("请填写 API Key")
-    if save:cloud_audio.configure(c,cfg,old,data,save)
+    if save:
+        cloud_audio.configure(c,cfg,old,data,save)
+        cloud_audio.configure_tts(c,cfg,old,data,save)
     if save:
         if any(cfg[k]!=old[k] for k in ("provider","endpoint","model","protocol","agent","semantic")) or key or data.get("clearKey"):
             c.execute("delete from semantic_queue")

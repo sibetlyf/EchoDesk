@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
    r=requests.request('POST' if body is not None else 'GET',base+'/api/'+endpoint,json=body,headers={'X-Session':token},timeout=30)
    assert r.ok,r.text[:120]
    return r.json()
-  assert not any(i['ready'] for i in api('packs')['items'])
+  assert [i['id'] for i in api('packs')['items'] if i['ready']]==['vad']
   assert api('state')['settings']['provider']=='rules'
 
   with sync_playwright() as pw:
