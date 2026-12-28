@@ -5,7 +5,7 @@ import shutil,hashlib,re,os
 root=Path(__file__).resolve().parent.parent
 os.chdir(root)
 rel=Path('release')
-version=re.search(r'const string Version="([\d.]+)"',Path('packaging/Setup.cs').read_text('utf-8-sig'))[1]
+version=re.search(r'#define AppVersion "([\d.]+)"',Path('packaging/EchoDesk.iss').read_text('utf-8-sig'))[1]
 installer=rel/f'EchoDesk-Setup-{version}-x64.exe'
 def sha(p):
     with open(p,'rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
@@ -14,15 +14,19 @@ def verify(folder):
     for row in rows:
         assert row[:64]==sha(folder/row[66:]),row
     return len(rows)
-with ZipFile(installer) as app:
-    files=app.read('manifest.sha256').decode().splitlines()
-    for name in ['UserGuide.md','RELEASE.md','THIRD_PARTY.md']:
-        assert app.read('_internal/'+name)==Path(name).read_bytes(),name
-    assert app.read('_internal/guide.html')==Path('build/guide.html').read_bytes()
-    assert app.read('_internal/guide.js')==Path('docs/guide.js').read_bytes()
-    verified=Path((rel/'tested.txt').read_text('utf-8-sig'))
-    assert verified.resolve().parent==rel.resolve()
-    for row in files:assert row[:64]==sha(verified/row[66:]),row
+import json
+receipt=json.loads((rel/'inno-tested.json').read_text('utf8'))
+assert receipt['installer']==sha(installer)
+files=receipt['files']
+assert 'EchoDesk.exe' in files and '_internal/CallProbe.exe' in files
+for name,h in files.items():assert sha(root/'dist/EchoDesk'/name)==h,name
+for name in ['UserGuide.md','RELEASE.md','THIRD_PARTY.md']:
+    assert files['_internal/'+name]==sha(name),name
+assert files['_internal/guide.html']==sha('build/guide.html')
+online=Path('build/guide.html').read_text('utf-8-sig')
+offline=online.replace('<script src="/guide.js"></script>','<script>'+Path('docs/guide.js').read_text('utf-8-sig')+'</script>')
+assert offline==(rel/'UserGuide.html').read_text('utf-8-sig')
+assert files['_internal/guide.js']==sha('docs/guide.js')
 assert verify(rel/'optional')==5
 docs=['RELEASE.md','TESTS.md','THIRD_PARTY.md','UserGuide.md','UserGuide.html','README.md']
 pics=['docs/'+p.name for p in Path('docs').glob('*.png')]

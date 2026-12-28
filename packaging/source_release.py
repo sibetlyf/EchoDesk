@@ -6,7 +6,7 @@ os.chdir(root)
 def git(*args,cwd=root):
     return subprocess.check_output(['git',*args],cwd=cwd,encoding='utf-8').strip()
 if git('status','--porcelain'):sys.exit('Commit tracked and new sources before packaging.')
-version=re.search(r'const string Version="([\d.]+)"',Path('packaging/Setup.cs').read_text('utf-8-sig'))[1]
+version=re.search(r'#define AppVersion "([\d.]+)"',Path('packaging/EchoDesk.iss').read_text('utf-8-sig'))[1]
 head=git('rev-parse','HEAD')
 ref='v'+version
 if git('branch','--show-current')!='main' or git('rev-parse',ref+'^{commit}')!=head:

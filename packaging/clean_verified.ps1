@@ -1,4 +1,4 @@
-﻿# Run after packaged tests and ZIP verification. Preserve the latest extraction.
+# Run after packaged tests and ZIP verification. Only remove verified legacy extractions and known caches.
 [CmdletBinding(SupportsShouldProcess=$true)]
 param()
 $ErrorActionPreference='Stop'
@@ -9,16 +9,15 @@ function Test-PlainDirectory([string]$path){
     return $item.PSIsContainer -and $item.FullName -eq $path -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 if(!(Test-PlainDirectory $root) -or !(Test-PlainDirectory $base)){throw 'Unexpected release root'}
-$current=(Get-Content -LiteralPath (Join-Path $base 'tested.txt') -Raw).Trim()
-if((Split-Path $current -Parent) -ne $base -or (Split-Path $current -Leaf) -notmatch '^verified-[a-f0-9]{8}$' -or !(Test-PlainDirectory $current)){throw 'Missing verified build'}
-$version=([regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Setup.cs') -Raw),'const string Version="([\d.]+)"')).Groups[1].Value
+$version=([regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'EchoDesk.iss') -Raw),'#define AppVersion "([\d.]+)"')).Groups[1].Value
+if(!$version){throw 'Missing version'}
 $archive="EchoDesk-$version-Windows-x64.zip"
 $sum=Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $base $archive)
 if((Get-Content -LiteralPath (Join-Path $base "SHA256-$version.txt")) -notcontains ($sum.Hash+'  '+$archive)){throw 'Release ZIP not verified'}
-if(!(Test-Path -LiteralPath (Join-Path $current 'EchoDesk.exe') -PathType Leaf)){throw 'Missing application'}
+# Legacy verification copies are obsolete after the Inno installation test.
 foreach($dir in Get-ChildItem -LiteralPath $base -Directory -Force){
     $path=$dir.FullName
-    if($path -eq $current -or $dir.Parent.FullName -ne $base -or $dir.Name -notmatch '^verified-[a-f0-9]{8}$'){continue}
+    if($dir.Parent.FullName -ne $base -or $dir.Name -notmatch '^verified-[a-f0-9]{8}$'){continue}
     if(!(Test-PlainDirectory $path)){continue}
     if(Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.Path -like "$path\*"}){continue}
     $entries=Get-ChildItem -LiteralPath $path -Recurse -Force
