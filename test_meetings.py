@@ -290,18 +290,19 @@ class Meetings(unittest.TestCase):
         with app.db() as c:
             cfg = app.engine.configure(
                 c,
-                dict(provider="ali", model="qwen-plus", key="test", allowRemote=True),
+                dict(provider="ali", model="qwen-plus", key="test"),
                 True,
             )
             self.assertIn("dashscope.aliyuncs.com", cfg["endpoint"])
             with self.assertRaises(ValueError):
                 app.engine.configure(
                     c,
-                    dict(provider="volcano", model="ep-test", allowRemote=True),
+                    dict(provider="volcano", model="ep-test"),
                     False,
                 )
-            with self.assertRaises(ValueError):
-                app.engine.configure(c, dict(provider="ali", model="qwen-plus"), False)
+            self.assertEqual(app.engine.configure(c,dict(provider="ali",model="qwen-plus"),False)['_key'],'test')
+            app.engine.configure(c,dict(threshold=.55),True)
+            self.assertEqual(app.engine.secret(c),'test')
 
     def test_schedule_once(self):
         now = datetime.now()

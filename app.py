@@ -1314,7 +1314,7 @@ def audio_test():
 @app.post("/api/settings/<op>")
 def preferences(op):
     if op=='discover':
-        data=dict(request.json,model='discovery',allowRemote=True)
+        data=dict(request.json,model='discovery')
         if data.get('provider') not in (*engine.REMOTE,'ollama'):raise ValueError('请选择远程服务或 Ollama')
         with db() as c:cfg=engine.configure(c,data,False)
         return jsonify(models=engine.providers.discover(cfg))

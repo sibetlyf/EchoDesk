@@ -1,12 +1,12 @@
 # 回声 EchoDesk · Windows x64
 
-**1.12.0 本机评估版**　[离线图文手册](UserGuide.html) · [版本说明](RELEASE.md) · [测试报告](TESTS.md) · [第三方说明](THIRD_PARTY.md)
+**1.12.1 本机评估版**　[离线图文手册](UserGuide.html) · [版本说明](RELEASE.md) · [测试报告](TESTS.md) · [第三方说明](THIRD_PARTY.md)
 
 回声可以记录会议，按发言区分讲话人，把提到的资料、待办和日程放进工作台，并根据后续会议更新任务进度。
 
 ## 第一次打开
 
-1. 解压后运行 [EchoDesk-Setup-1.12.0-x64.exe](EchoDesk-Setup-1.12.0-x64.exe)。首次安装可浏览或输入新目录。换盘请退出托盘后卸载再重装，资料和模型仍存放在原用户目录。使用 Inno Setup 中文向导。1.9.1 及以前的版本需先退出托盘并卸载。主程序需约 1 GB 可用空间。
+1. 解压后运行 [EchoDesk-Setup-1.12.1-x64.exe](EchoDesk-Setup-1.12.1-x64.exe)。首次安装可浏览或输入新目录。换盘请退出托盘后卸载再重装，资料和模型仍存放在原用户目录。使用 Inno Setup 中文向导。1.9.1 及以前的版本需先退出托盘并卸载。主程序需约 1 GB 可用空间。
 2. 在首页点击“模拟开始记录”。体验发言人、资料、任务和表格纪要。可跳过，不采集声音，也不会写入工作区。
 3. 真正记录前，征得参会人同意。打开“设置 → 本地模型库”安装本地组件，再去“语音转写”选择麦克风与系统回放。
 4. 使用“加入会议”或“检测会议”。自动加入和自动录音分别设置。预约生效时请保持电脑唤醒，回声需在主窗口或托盘运行。
@@ -45,10 +45,10 @@
 
 ## 源码与 Git 历史
 
-安装包用于运行应用。需要查看代码时，另行打开同版本 EchoDesk-1.12.0-Source.zip。保留历史的文件是 EchoDesk-1.12.0.bundle。在它所在目录运行以下命令即可离线恢复 Git 仓库。
+安装包用于运行应用。需要查看代码时，另行打开同版本 EchoDesk-1.12.1-Source.zip。保留历史的文件是 EchoDesk-1.12.1.bundle。在它所在目录运行以下命令即可离线恢复 Git 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.12.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.12.1.bundle .\EchoDesk-source
 git -C .\EchoDesk-source log --oneline -5
 ```
 
@@ -57,7 +57,7 @@ git -C .\EchoDesk-source log --oneline -5
 使用 PowerShell 运行下面的命令，将结果与 SHA256.txt 中安装包对应的记录逐位对照。当前安装程序未签名，校验值用于核对本地文件是否一致。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\EchoDesk-Setup-1.12.0-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\EchoDesk-Setup-1.12.1-x64.exe
 ```
 
 自动入会仍受客户端登录、权限和主持人审批限制。本人拟声需单独授权。声纹和会议纪要可能出错，涉及姓名、金额、承诺和日期时请回看原话。

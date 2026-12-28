@@ -37,13 +37,69 @@ def source(name,attempt):
  if name=='vad.onnx':return 'https://cdn.jsdelivr.net/gh/fastrepl/anarlog@fc4b3fa/crates/vad/data/models/silero_v6.2.onnx'
  return url.replace('https://huggingface.co/','https://hf-mirror.com/')
 
-def acquire(key,z=None,attempt=0):
+def fetch(name,meta,path,offset,total):
+ from urllib.parse import urlsplit
+ import time
+ limit=meta['size']
+ path.parent.mkdir(exist_ok=True,parents=True)
+ if path.is_symlink() or not path.resolve().is_relative_to(home.resolve()):raise ValueError('模型缓存路径异常')
+ if model_store.verified(path,meta):return
+ if model_store.size(path)>=limit:path.unlink()
+ for attempt in range(4):
+  url=source(name,attempt%3)
+  host=urlsplit(url).hostname
+  try:
+   while True:
+    pos=model_store.size(path)
+    state.update(status=f'下载 {name} · {host} · {pos/1048576:.1f}/{limit/1048576:.1f} MiB',progress=min(99,int((offset+pos)*100/total)))
+    archive=name=='segmentation.onnx'
+    end=min(limit,pos+8*1048576)-1
+    headers={'Accept-Encoding':'identity'}
+    if not archive:headers['Range']=f'bytes={pos}-{end}'
+    with requests.get(url,headers=headers,stream=True,timeout=(7,32)) as r:
+     r.raise_for_status()
+     if archive:
+      with tarfile.open(fileobj=r.raw,mode='r|bz2') as tar:
+       for member in tar:
+        if member.isfile() and member.name.endswith('/model.onnx') and member.size==limit:
+         with tar.extractfile(member) as stream:copy_checked(stream,path,meta,offset,total)
+         return
+      raise ValueError('分割模型版本不符')
+     if r.status_code==200:
+      pos=0
+      end=limit-1
+     elif r.status_code!=206 or r.headers.get('Content-Range')!=f'bytes {pos}-{end}/{limit}':
+      raise ValueError('服务器返回错误的分段')
+     with path.open('ab' if pos else 'wb') as out:
+      for block in r.iter_content(131072):
+       if out.tell()+len(block)>end+1:raise ValueError('下载超出文件范围')
+       out.write(block)
+       state.update(progress=min(99,int((offset+out.tell())*100/total)))
+      if out.tell()!=end+1:raise requests.ConnectionError('short read')
+    if end+1==limit:
+     if model_store.verified(path,meta):return
+     path.unlink()
+     raise ValueError('文件校验失败')
+  except (requests.RequestException,tarfile.TarError,EOFError,ValueError) as error:
+   if isinstance(error,ValueError) and not isinstance(error,requests.RequestException):reason=str(error)
+   elif isinstance(error,requests.HTTPError):reason='HTTP '+str(error.response.status_code)
+   elif isinstance(error,requests.exceptions.SSLError):reason='证书验证失败'
+   elif isinstance(error,requests.Timeout):reason='连接超时'
+   else:reason='传输中断'
+   detail=f'{name} · {host} · {reason}'
+   if attempt==3:raise ValueError(detail+'，点击下载继续') from error
+   state.update(status=detail+'，切换下载源')
+   time.sleep(.3)
+
+
+def acquire(key,z=None):
  entries=specs[key]
  total=sum(v['size'] for v in entries.values())
  if shutil.disk_usage(home).free<total+50000000:raise ValueError('模型目录可用空间不足')
  with tempfile.TemporaryDirectory(dir=home) as tmp:
   from pathlib import Path
-  base=Path(tmp)
+  base=Path(tmp) if z else home/'.downloads'/key
+  if not base.resolve().is_relative_to(home.resolve()):raise ValueError('模型路径异常')
   offset=0
   for name,meta in entries.items():
    path=base/name
@@ -52,25 +108,21 @@ def acquire(key,z=None,attempt=0):
     if z.getinfo(name).file_size!=meta['size']:raise ValueError('模型与发布清单不符')
     with z.open(name) as file:copy_checked(file,path,meta,offset,total)
    elif not model_store.verified(home/name,meta):
-    state.update(status=('镜像下载 ' if source(name,attempt)!=urls.get(name,hf+name) else '原站下载 ')+name)
-    with requests.get(source(name,attempt),stream=True,timeout=(10,55)) as r:
-     r.raise_for_status()
-     r.raw.decode_content=True
-     if name=='segmentation.onnx':
-      with tarfile.open(fileobj=r.raw,mode='r|bz2') as tar:
-       for member in tar:
-        if member.isfile() and member.name.endswith('/model.onnx') and member.size==meta['size']:
-         with tar.extractfile(member) as f:copy_checked(f,path,meta,offset,total)
-         break
-       else:raise ValueError('未找到符合版本的分割模型')
-     else:copy_checked(r.raw,path,meta,offset,total)
+    fetch(name,meta,path,offset,total)
    offset+=meta['size']
   for name in sorted(entries,key=lambda n:('manifests/' in n or n.endswith('ready'))):
    dst=home/name
-   if (base/name).is_file():
+   if (base/name).is_file() and (z or not model_store.verified(dst,entries[name])):
     dst.parent.mkdir(exist_ok=True,parents=True)
     if not dst.resolve().is_relative_to(home.resolve()):raise ValueError('模型目录异常')
     (base/name).replace(dst)
+  if not z:
+   for name,meta in entries.items():
+    file=base/name
+    if file.is_file() and model_store.verified(home/name,meta):file.unlink()
+   for folder in (base,base.parent):
+    try:folder.rmdir()
+    except OSError:pass
  state.update(status=names[key]+' 已可用',progress=100)
 
 def begin():
@@ -95,20 +147,8 @@ def download(key):
  if key not in ('speech','people','vad'):raise ValueError('不支持的组件')
  begin()
  def run():
-  import time
   try:
-   for attempt in range(3):
-    try:
-     acquire(key,attempt=attempt)
-     return
-    except (requests.RequestException,EOFError,tarfile.TarError,ValueError) as err:
-     if isinstance(err,ValueError) and (attempt==2 or '空间' in str(err)):raise
-     code=getattr(getattr(err,'response',None),'status_code',None)
-     reason='HTTP '+str(code) if code else '连接中断或超时'
-     if attempt==2:
-      raise ValueError('模型源'+reason+'，请检查网络或导入对应离线包') from err
-     state.update(status=reason+' · 正在重试 '+str(attempt+1)+'/2')
-     time.sleep(1+attempt)
+   acquire(key)
   except Exception as e:state.update(status='获取失败 · '+(str(e)[:75] if isinstance(e,ValueError) else type(e).__name__))
   finally:finish()
  threading.Thread(target=run,daemon=True).start()

@@ -124,8 +124,6 @@ def configure(c, data, save):
             or target.scheme not in (("https", "http") if local else ("https",))
         ):
             raise ValueError("请填写有效服务地址，远程服务需使用 HTTPS")
-        if not local and data.get("allowRemote") is not True:
-            raise ValueError("请明确授权向远程服务发送会议内容")
         if not cfg["model"].strip():
             raise ValueError("请输入模型名")
     key = data.get("key", "").strip()

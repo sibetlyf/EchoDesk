@@ -23,9 +23,8 @@ class Routing(unittest.TestCase):
     def test_presets(self):
         with app.db() as c:
             for provider in providers.CLOUD:
-                with self.assertRaises(ValueError):
-                    engine.configure(c,dict(provider=provider,key='k'),False)
-                cfg=engine.configure(c,dict(provider=provider,key='k',allowRemote=True),False)
+                cfg=engine.configure(c,dict(provider=provider,key='k'),False)
+                self.assertEqual(cfg['endpoint'],providers.CLOUD[provider])
                 self.assertEqual(cfg['protocol'],providers.protocol(provider))
                 self.assertFalse(cfg['semantic'])
             cfg=engine.configure(c,dict(endpoint='http://localhost:8902/v1'),False)
