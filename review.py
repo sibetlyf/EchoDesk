@@ -5,7 +5,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-import speech,engine,briefcase
+import speech,engine,briefcase,cloud_audio,file_speech
 from speech import RATE
 
 tracks=('mic','system','file')
@@ -65,7 +65,12 @@ class People:
         r['speaker']='发言人 '+str(match+1) if match is not None else '未识别'
         r['score']=None
         r['evidence']='重叠或样本不足' if v is None else '未登记或相似度不足'
-        if cluster and not cluster.startswith('local-'):r['cluster']=cluster
+        if cluster and not cluster.startswith('local-'):
+            r['cluster']=cluster
+            if v is not None:
+                winner,score=speech.identify(v,self.known,self.threshold)
+                r['_direct']=winner
+                r['_similarity']=score
         return r
     def resolve(self,rows):
         verdict={}
@@ -81,6 +86,10 @@ class People:
             verdict[key]=(chosen,max(scores,default=None),'同一编号存在不同声纹' if len(names)>1 else '')
         for row in rows:
             name,score,conflict=verdict.get(row['group'],(None,None,''))
+            if 'cluster' in row:
+                score=row.pop('_similarity',None)
+                direct=row.pop('_direct',None)
+                if not direct or name!=direct:name=None
             row['score']=score
             if conflict:row['evidence']=conflict
             if name and not row.get('overlap') and (row['evidence']!='重叠或样本不足' or len(self.votes[row['group']])>=2):
@@ -145,8 +154,18 @@ def process(path,track,cfg,people,progress,cloud=None):
                     if sep and wrong.strip() and right.strip():text=text.replace(wrong.strip(),right.strip())
             if not text.strip():continue
             vector=None
+            if cloud is not None and cfg['diarize'] and people.known and not overlap:
+                turns=list(speech.attributed_turns(samples))
+                uncertain=len(turns)>1 or any(mixed for _,_,mixed in turns)
+                overlap=b-a>len(samples)
             if not overlap and cfg['diarize'] and len(samples)>=RATE*1.45:
                 vector=speech.embedding(samples[1600:-1600])
+                if cloud is not None and vector is not None and people.known and len(samples)>=3*RATE:
+                    # A single file-ASR sentence may join different voices.
+                    # Do not extend one speaker's identity across an unverified turn.
+                    windows=[speech.embedding(piece) for piece in np.array_split(samples[1600:-1600],max(2,len(samples)//(2*RATE)))]
+                    matches=[speech.identify(v,people.known,max(people.threshold,.8) if uncertain else people.threshold)[0] for v in windows]
+                    if not all(matches) or len(set(matches))!=1:vector=None
             result.append(people.append(dict(start=a,stop=b,track=track,text=text,overlap=overlap),vector,cluster))
         progress(1)
     return result
@@ -193,12 +212,13 @@ def reconcile(c,mid,original,proposal,insert,force=False):
     """Keep existing IDs for overlaps. Never remove rows that anchor edits, quotes or actions."""
     revised={x['track'] for x in proposal}
     base=[r for r in original if r['track'] in revised]
-    if not proposal or not base:return False,'没有足够的可比语音'
+    if not proposal or (not base and original and not force):return False,'没有足够的可比语音'
     pairs,removed=align(base,proposal)
     for track in revised:
         before=''.join(textkey(x['text']) for x in base if x['track']==track)
         after=''.join(textkey(x['text']) for x in proposal if x['track']==track)
         if not after:return False,'轨道复核没有返回正文'
+        if not before and not base:continue
         if not force and (len(after)<len(before)*.85 or len(after)>max(len(before)*1.4,12)):return False,'识别长度变化较大，请人工对比'
         if not force:
             change=material_change(before,after)
@@ -250,8 +270,10 @@ class Review:
         with self.db() as c:
             c.execute('begin immediate')
             cfg=engine.settings(c)
+            if cloud is None and cfg.get('cloudReview'):
+                cloud_audio.private(c,cfg)
             m=c.execute('select status from meetings where id=?',(mid,)).fetchone()
-            if not m or m[0] not in (('已整理',) if manual else ('录制中','已暂停','收尾中')):raise ValueError('会议不在可复核状态')
+            if not m or m[0] not in (('已整理','已中断') if manual else ('录制中','已暂停','收尾中','转写中')):raise ValueError('会议不在可复核状态')
             if not manual and not cfg['reviewAudio']:return False
             if cloud is not None and track not in tracks:raise ValueError('请指定原始音轨')
             paths={t:self.path(mid,t) for t in tracks if (cloud is None or track==t) and self.path(mid,t).is_file()}
@@ -259,7 +281,7 @@ class Review:
             original=[dict(x) for x in c.execute('select * from lines where m=? order by start,id',(mid,))]
             c.execute("""insert into rereads(mid,original,source,phase) values(?,?,?,'处理中') on conflict(mid) do update set
                 phase='处理中',progress=0,source=excluded.source,detail='',proposal='[]'""",
-                (mid,json.dumps(original,ensure_ascii=False),'阿里云 · '+track if cloud is not None else '本机 · 全轨'))
+                (mid,json.dumps(original,ensure_ascii=False),'阿里云 · '+track if cloud is not None else ('云端 · 全轨' if cfg.get('cloudReview') else '本机 · 全轨')))
             c.execute("update meetings set status='复核中' where id=?",(mid,))
             known=self.profiles(c);stamp=engine.snapshot(c,mid)
         threading.Thread(target=self.run,args=(mid,paths,original,cfg,known,stamp,cloud),daemon=True).start()
@@ -269,7 +291,12 @@ class Review:
             with mutex:
                 people=People(known,cfg['threshold'])
                 proposed=[];last=0
-                if cloud is None and not speech.model_store.ready(cfg['reviewAsr'] or cfg['asr']):
+                remote=cloud is None and cfg.get('cloudReview') and cloud_audio.streaming(cfg)
+                local=cfg['reviewAsr'] or cfg['asr']
+                if not speech.model_store.ready(local) and speech.model_store.ready('sensevoice'):
+                    cfg['reviewAsr']=local='sensevoice'
+                fallback=False
+                if cloud is None and not remote and not speech.model_store.ready(local):
                     raise ValueError('尚未安装本机复核模型，保留实时原稿，未上传录音')
                 for i,(t,path) in enumerate(paths.items()):
                     def progress(fraction):
@@ -279,7 +306,22 @@ class Review:
                         if pct>last:
                             with self.db() as c:c.execute("update rereads set progress=? where mid=?",(pct,mid))
                             last=pct
-                    proposed.extend(process(path,t,cfg,people,progress,cloud))
+                    result=cloud
+                    if remote:
+                        def check():
+                            with self.db() as conn:
+                                now=engine.settings(conn)
+                                if any(now[k]!=cfg[k] for k in ('cloudReview','cloudAudio','audioConsent','audioURL','audioAppId','fileModel')):
+                                    raise ValueError('已更改复核设置')
+                        try:
+                            result=file_speech.full(path,cfg,check)
+                            with sf.SoundFile(path) as audio:
+                                if not parse_ali(result,len(audio)):raise ValueError('无有效转写')
+                        except Exception:
+                            if not speech.model_store.ready(local):raise ValueError('云端文件转写失败，无本地复核模型，原稿已保留')
+                            fallback=True
+                            result=None
+                    proposed.extend(process(path,t,cfg,people,progress,result))
                 people.resolve(proposed);proposed.sort(key=lambda v:v['start'])
             with self.db() as c:
                 c.execute("begin immediate")
@@ -289,10 +331,16 @@ class Review:
                 if not proposed:raise ValueError('未识别到有效语音，实时原稿已保留')
                 c.execute("update rereads set basis=? where mid=?",(stamp+hashlib.sha256(b''.join(bytes(r['vector'])+r['name'].encode() for r in known)).hexdigest(),mid))
                 approved,detail=(False,'请核对编号、音轨和姓名后采用') if cloud is not None else reconcile(c,mid,original,proposed,self.insert)
+                if fallback:
+                    detail='云端不可用，已用本地模型复核。'+detail
+                    c.execute("update rereads set source='本地兜底 · 全轨' where mid=?",(mid,))
                 phase='已采用' if approved else '待核对'
                 c.execute("update rereads set phase=?,progress=100,proposal=?,detail=? where mid=?",(phase,json.dumps(proposed,ensure_ascii=False),detail,mid))
                 briefcase.event(c,mid,'会后复核',phase+' · '+str(len(proposed))+' 段')
         except Exception as exc:
             with self.db() as c:
                 c.execute("update rereads set phase='未采用',detail=? where mid=?",((str(exc)[:130] if isinstance(exc,ValueError) else '复核异常，已保留原稿'),mid))
-        finally:self.done(mid,'已整理')
+        finally:
+            with self.db() as c:
+                has_text=c.execute('select 1 from lines where m=? limit 1',(mid,)).fetchone()
+            self.done(mid,'已整理' if has_text else '已中断')

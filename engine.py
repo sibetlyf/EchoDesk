@@ -22,7 +22,8 @@ import providers, semantics, harness
 CLOUD = providers.CLOUD
 REMOTE = (*CLOUD, "compatible")
 DEFAULTS = dict(planModel=False, protocol="chat", semantic=False,
-    cloudAudio=False,audioConsent=False,audioURL='',audioModel='',
+    cloudAudio=False,audioConsent=False,audioURL='',audioModel='',audioAppId='',
+    cloudDictation=False,cloudReview=False,fileModel='paraformer-v2',ttsAppId='',
     cloudTTS=False,ttsURL='',ttsModel='',ttsVoice='',
     archive=True,
     recall=True,

@@ -369,7 +369,7 @@ export async function extras(a,id,el){
    const anchor=$('preview');const resp=await api.binary('assistant',data)
    if(anchor!==$('preview')||!$('dialog').open){if(a==='armOwn')await json('assistant',{op:'cancel'});break}
    if(a==='armOwn')await assistantUI(id)
-   else if($('preview')&&$('dialog').open){URL.revokeObjectURL($('preview').src);$('preview').dataset.id=resp.headers.get('X-Preview');$('preview').src=URL.createObjectURL(await resp.blob());$('preview').hidden=false;$('ownStatus').textContent=$('preview').dataset.id?'回听逐字匹配，请在会议静音时试听并核实':'仅供试听 · 回听未通过或未配置校验服务，无法代答。请改用短句或重录参考声音。'}
+   else if($('preview')&&$('dialog').open){URL.revokeObjectURL($('preview').src);$('preview').dataset.id=resp.headers.get('X-Preview');$('preview').src=URL.createObjectURL(await resp.blob());$('preview').hidden=false;$('ownStatus').textContent=$('preview').dataset.id?'回听逐字匹配，请在会议静音时试听并核实':'仅供试听 · 云端不可用时改用 Windows 声音，或回听未通过，无法代答。请改用短句或重录参考声音。'}
   }catch(e){if($('ownStatus'))$('ownStatus').textContent=e.message}
   break}
  case 'agentCenter':{

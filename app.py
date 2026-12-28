@@ -17,7 +17,7 @@ from analysis_engine import facts, search, related_action
 import engine
 import sync_state
 import copilot, personal_voice, io, review, json, hashlib, radar
-import cloud_audio
+import cloud_audio,meeting_stream
 import model_store
 import llm_store
 import desktop_voice
@@ -225,14 +225,27 @@ def status(mid, value, error=""):
 
 second_pass=review.Review(db,profiles,audio_path,add_line,status,lambda:bool(current and not current.stop.is_set()))
 
-def decode(mid, track, offset, chunk, bank, cfg):
+def decode(mid, track, offset, chunk, bank, cfg, recognized=None):
     if cfg.get('cloudAudio'):
         with db() as c:now=engine.settings(c)
         if not now.get('audioConsent') or now['audioURL']!=cfg['audioURL'] or not now['cloudAudio']:
             raise ValueError('云端语音授权已更改，停止上传。可切换本地模型补转')
-    turns = attributed_turns(chunk) if cfg["diarize"] else [(0, chunk, False)]
+    if recognized is not None:
+        mixed=False
+        if cfg['diarize'] and len(chunk)>=3*RATE:
+            sections=list(attributed_turns(chunk))
+            mixed=len(sections)>1 or any(part[2] for part in sections)
+        turns=[(0,chunk,mixed)]
+    else:
+        turns = attributed_turns(chunk) if cfg["diarize"] else [(0, chunk, False)]
     for start, samples, mixed in turns:
-        text = cloud_audio.transcribe(samples,cfg) if cfg.get("cloudAudio") else transcribe(samples, cfg["language"], cfg["dictionary"], cfg["asr"])
+        if recognized is not None:text=cloud_audio.correct(recognized,cfg)
+        elif cfg.get('cloudAudio'):
+            try:text=cloud_audio.transcribe(samples,cfg)
+            except ValueError:
+                if not model_store.ready(cfg['asr']):raise
+                text=transcribe(samples,cfg['language'],cfg['dictionary'],cfg['asr'])
+        else:text=transcribe(samples,cfg['language'],cfg['dictionary'],cfg['asr'])
         if text:
             key=add_line(
                 mid,
@@ -266,6 +279,7 @@ def process_file(mid, tracks):
     with db() as c:
         cfg = cloud_audio.private(c,engine.settings(c))
     try:
+        if cfg.get('cloudReview') and cfg.get('reviewAudio') and second_pass.start(mid,manual=False):return
         require_speech(cfg)
         for track in tracks:
             with sf.SoundFile(audio_path(mid, track)) as src:
@@ -352,6 +366,9 @@ class Capture:
         self.readers = []
         self.levels = {}
         self.meters = {}
+        self.network={}
+        self.links={}
+        self.incomplete=False
         self.frames = {}
         self.partial = {}
         self.pending = {}
@@ -430,12 +447,29 @@ class Capture:
                 except (ValueError,OSError):continue
         finally:self.recovering.pop(track,None)
 
+    def connect_track(self,track):
+        def missing():
+            self.incomplete=True
+            self.network[track]='部分音频待会后补转'
+        def received(offset,x,text):
+            if not len(x):return
+            try:self.work.put_nowait((track,offset,x,text))
+            except queue.Full:missing()
+        def draft(text):
+            if text and not self.paused.is_set():self.partial[track]=cloud_audio.correct(text,self.cfg)
+            else:self.partial.pop(track,None)
+        self.links[track]=meeting_stream.Track(self.cfg,received,draft,
+             lambda status:self.network.update({track:status}),missing)
+
     def read(self, stream, track, rate, channels):
         if isinstance(stream,default_audio.Follow):
             import pythoncom
             pythoncom.CoInitialize()
-        try:self.read_loop(stream,track,rate,channels)
+        try:
+            if not self.record_only and cloud_audio.streaming(self.cfg):self.connect_track(track)
+            self.read_loop(stream,track,rate,channels)
         finally:
+            if track in self.links:self.links[track].close()
             if isinstance(stream,default_audio.Follow):
                 stream.close()
                 pythoncom.CoUninitialize()
@@ -443,7 +477,7 @@ class Capture:
     def read_loop(self,stream,track,rate,channels):
         from collections import deque
         window=deque(maxlen=20)
-        enhance=self.cfg.get('farGain') and not self.cfg.get('cloudAudio') and not self.cfg.get('asr','').startswith('whisper-')
+        enhance=self.cfg.get('farGain') and (track in self.links or (not self.cfg.get('cloudAudio') and not self.cfg.get('asr','').startswith('whisper-')))
         gain=RecognitionGain()
         vad = self.new_detector()
         base = 0
@@ -498,7 +532,11 @@ class Capture:
                     if output.tell()//RATE!=(output.tell()-len(samples))//RATE:output.flush()
                     self.frames[track] = output.tell()
                     if self.record_only:continue
-                    vad.accept_waveform(gain.apply(samples) if enhance else samples)
+                    processed=gain.apply(samples) if enhance else samples
+                    if track in self.links:
+                        self.links[track].feed(output.tell()-len(samples),processed)
+                        continue
+                    vad.accept_waveform(processed)
                     self.enqueue(vad, track, base, False)
                     if not self.cfg.get("cloudAudio") and vad.is_speech_detected() and self.work.empty() and partial_due(
                         output.tell(),len(samples),output.tell()-base-vad.current_segment.start):
@@ -517,6 +555,9 @@ class Capture:
 
     def enqueue(self, vad, track, base, flush):
         if self.record_only:return
+        if track in self.links:
+            if flush:self.links[track].split()
+            return
         if flush:
             vad.flush()
         while not vad.empty():
@@ -567,8 +608,18 @@ class Capture:
                     continue
                 if self.record_only:continue
                 self.decoding=True
-                try:decode(self.mid, *job, self.bank, self.cfg)
-                except Exception:self.defer('云端转写失败' if self.cfg.get('cloudAudio') else '本地转写失败')
+                try:
+                    if len(job)==3:decode(self.mid,*job,self.bank,self.cfg)
+                    else:
+                        track,offset,chunk,text=job
+                        if text is not None:decode(self.mid,track,offset,chunk,self.bank,self.cfg,text)
+                        elif model_store.ready(self.cfg['asr']):
+                            for start,part in segments(chunk):
+                                decode(self.mid,track,offset+start,part,self.bank,dict(self.cfg,cloudAudio=False))
+                        else:self.incomplete=True
+                except Exception:
+                    if len(job)==4:self.incomplete=True
+                    else:self.defer('云端转写失败' if self.cfg.get('cloudAudio') else '本地转写失败')
                 finally:self.decoding=False
         except Exception as exc:
             self.errors.append(str(exc))
@@ -585,6 +636,7 @@ class Capture:
                             if second_pass.start(self.mid,manual=False):return
                         except Exception:
                             with db() as c:briefcase.event(c,self.mid,'复核未启动','已保留实时稿')
+                    if self.incomplete:self.errors.append('部分音频未转写，请使用全轨复核')
                     status(self.mid,"已中断" if self.errors else "已整理"," ".join(self.errors))
                 finally:
                     # Publish idle only after the final state or review handoff commits.
@@ -860,6 +912,7 @@ def state():
             **cursor.transcript(c,mid),
             items=None if not cursor.dirty('items') else rows(c, ITEMS + "order by i.id desc"),
             voices=None if not cursor.dirty('voices') else rows(c, "select id,name,created from voices order by id desc"),
+            streamStatus=getattr(cap,'network',{}).copy() if cap and cap.mid==mid else {},
             levels=cap.levels.copy() if cap and cap.mid == mid else {},
             meters=getattr(cap,'meters',{}).copy() if cap and cap.mid==mid and not cap.paused.is_set() else {},
         )
@@ -1206,16 +1259,8 @@ def voice():
                 raise ValueError("请使用两分钟以内的单人录音")
             samples = mono(src.read(dtype="float32"), src.samplerate)
     if mode == "dictate":
-        with db() as c:
-            cfg = engine.settings(c)
-        return jsonify(
-            text="".join(
-                transcribe(
-                    part, cfg["language"], cfg["dictionary"], cfg["dictationAsr"]
-                )
-                for _, part in segments(samples)
-            )
-        )
+        with db() as c:cfg=cloud_audio.private(c,engine.settings(c))
+        return jsonify(text=cloud_audio.dictate(samples,cfg))
     vector = voiceprint(samples)
     with db() as c:
         if mode == "enroll":
@@ -1344,16 +1389,26 @@ def calendar():
 def tts_test():
     with db() as c:
         old=engine.settings(c)
-        cfg=dict(cloudTTS=True,**{k:request.json.get(k,'') for k in ('ttsURL','ttsVoice','ttsModel')})
+        cfg=dict(cloudTTS=True,**{k:request.json.get(k,'') for k in ('ttsURL','ttsVoice','ttsModel','ttsAppId')})
         cloud_audio.configure_tts(c,cfg,old,request.json,False)
-    return send_file(io.BytesIO(cloud_audio.synth('你好，这是会议助手的试听语音。',cfg)),mimetype='audio/wav')
+    phrase='你好，这是会议助手的试听语音。'
+    if request.json.get('stream') and cfg['ttsURL'].startswith('wss://'):
+        packets=cloud_audio.stream_tts(phrase,cfg)
+        first=next(packets)
+        def generate():
+            try:
+                yield first
+                yield from packets
+            finally:packets.close()
+        return app.response_class(generate(),mimetype='audio/pcm',headers={'Cache-Control':'no-store'})
+    return send_file(io.BytesIO(cloud_audio.synth(phrase,cfg)),mimetype='audio/wav')
 
 @app.post('/api/audio/test')
 def audio_test():
     d=request.json
     with db() as c:
         old=engine.settings(c)
-        cfg=dict(old,cloudAudio=True,audioURL=d.get('audioURL',''),audioModel=d.get('audioModel',''))
+        cfg=dict(old,cloudAudio=True,cloudReview=False,audioURL=d.get('audioURL',''),audioModel=d.get('audioModel',''),audioAppId=d.get('audioAppId',''))
         cloud_audio.configure(c,cfg,old,d,False)
         if old['audioURL']==cfg['audioURL']:cloud_audio.private(c,cfg)
         if d.get('audioToken','').strip():cfg['_audioToken']=d['audioToken'].strip()
@@ -1371,11 +1426,11 @@ def preferences(op):
     if op not in ("save", "test"):
         abort(404)
     with db() as c:
-        if op=='save' and current and any(k in request.json and request.json[k]!=current.cfg.get(k) for k in ('cloudAudio','audioURL','audioModel','audioConsent')):
+        if op=='save' and current and any(k in request.json and request.json[k]!=current.cfg.get(k) for k in ('cloudAudio','audioURL','audioModel','audioConsent','audioAppId')):
             raise ValueError('正在录制，结束后再更改语音传输方式')
         before=engine.settings(c)
         cfg = engine.configure(c, request.json, op == "save")
-        if op=='save' and (not cfg['agent'] or request.json.get('ttsToken') or request.json.get('audioToken') or any(before[k]!=cfg[k] for k in ('recall','knowledge','styleLocal','threshold','cloudAudio','audioURL','audioModel','cloudTTS','ttsURL','ttsModel','ttsVoice'))):
+        if op=='save' and (not cfg['agent'] or request.json.get('ttsToken') or request.json.get('audioToken') or any(before[k]!=cfg[k] for k in ('recall','knowledge','styleLocal','threshold','cloudAudio','audioURL','audioModel','cloudTTS','ttsURL','ttsModel','ttsVoice','audioAppId','ttsAppId'))):
             live.reset()
             c.execute("delete from live_jobs where phase='草稿'")
     if op == "test":

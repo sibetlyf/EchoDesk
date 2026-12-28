@@ -67,6 +67,33 @@ function notify(message){
  el.hidden=false
  timer=setTimeout(()=>el.hidden=true,4800)
 }
+async function playStream(resp,ctx,player,out){
+ const reader=resp.body.getReader()
+ let next=0,tail=new Uint8Array(),last
+ try{
+  while(true){
+   const {value,done}=await reader.read()
+   if(done)break
+   if(!player.isConnected||!player.dataset.active){await reader.cancel();return}
+   const buf=new Uint8Array(value.length+tail.length)
+   buf.set(tail);buf.set(value,tail.length)
+   const size=Math.floor(buf.length/2)
+   tail=buf.slice(2*size)
+   if(!size)continue
+   const audio=ctx.createBuffer(1,size,24000),view=new DataView(buf.buffer),samples=audio.getChannelData(0)
+   for(let j=0;j<size;j++)samples[j]=view.getInt16(2*j,true)/32768
+   const src=ctx.createBufferSource()
+   src.buffer=audio;src.connect(ctx.destination)
+   last=new Promise(resolve=>{src.onended=resolve})
+   next=Math.max(next,ctx.currentTime+.04)
+   src.start(next);next+=audio.duration
+   out.textContent='正在流式播放…'
+  }
+  if(tail.length||!last)throw Error('试听音频不完整')
+  await last
+  out.textContent='试听完成，保存后生效。'
+ }finally{reader.releaseLock()}
+}
 async function api(path,body){
  const options={headers:{'X-Session':token}}
  if(body){
@@ -116,7 +143,7 @@ function meeting(){
  (state.recordOnly&&['录制中','已暂停'].includes(m.status)?'<p class="warn" role="status">仅录音 · 实时转写不可用。结束后配置云端或本地转写，再点「继续转写」。</p>':'')+
  (m.status==='已中断'?button('配置转写服务','speechSettings','','soft'):'')+
  (m.error&&!(state.connection&&['通话信号中断，等待重连','通话恢复，仍保留手动暂停'].includes(m.error))?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
- (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 会议音频将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
  '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div class="row range13"></div><div id="lines"></div><div class="row range13"></div></section>'+
@@ -150,12 +177,12 @@ function renderLevels(){
  $('levels').innerHTML=Object.entries(state.levels).map(([key,val])=>{
   const m=state.meters?.[key]
   const hint=!m?'':m.dbfs<=-95?'静音':m.dbfs+' dBFS'+(m.clip?' · 可能削波，请降低音量':m.dbfs<-45?' · 若正在讲话，请提高音量':'')
-  return '<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> '+escapeText(hint)+'　</small>'
+  return '<small>'+(key==='mic'?'麦克风':'系统声')+' <progress max="100" value="'+val+'"></progress> '+escapeText(hint+' '+(state.streamStatus?.[key]||''))+'　</small>'
  }).join('')
 }
 function voicePage(){
  return heading('语音输入','按住快捷键说话，松开预览。Esc 取消，不会直接发送。',button('快捷键设置','voicePrefs'))+
- '<section class="voiceDesk"><div class="voiceHero"><div><small>全局语音 · '+(state.settings.hotkeys?escapeText(state.hotkeyStatus||'已开启'):'未开启快捷键')+'</small><h2>把想法说成笔记</h2><p>先试一次本机听写，核对后再保存。</p>'+button('试用听写','tryVoice','','primary')+'</div><div class="waveCapsule" aria-hidden="true">'+Array.from({length:19},(_,i)=>'<i style="height:'+(8+Math.round(Math.abs(Math.sin(i*2))*24))+'px;animation-delay:-'+i*73+'ms"></i>').join('')+'</div></div>'+
+ '<section class="voiceDesk"><div class="voiceHero"><div><small>全局语音 · '+(state.settings.hotkeys?escapeText(state.hotkeyStatus||'已开启'):'未开启快捷键')+'</small><h2>把想法说成笔记</h2><p>先试一次听写，核对后再保存。</p>'+button('试用听写','tryVoice','','primary')+'</div><div class="waveCapsule" aria-hidden="true">'+Array.from({length:19},(_,i)=>'<i style="height:'+(8+Math.round(Math.abs(Math.sin(i*2))*24))+'px;animation-delay:-'+i*73+'ms"></i>').join('')+'</div></div>'+
  '<div class="modeKeys">'+[['听写','空格','在任意输入框说话，预览并写回'],['提问','Q','结合唯一准备中或暂停的会议追问'],['改写','E','先选中文字，再说修改要求']].map(([name,key,desc])=>'<article><strong>'+name+'</strong><kbd>Ctrl + Alt + '+key+'</kbd><p>'+desc+'</p></article>').join('')+'</div></section>'+
  heading('声纹库','本机 CAM++ · 192 维 · Windows 账户加密',button('注册声纹','enroll','','primary')+button('比对声音','compare'))+
  '<p class="muted">可录制、上传单人音频或从已结束的会议中提取。建议使用 8–20 秒清晰语音。名单显示声纹样本，删除后停止用于后续匹配。</p><div class="grid">'+
@@ -278,7 +305,7 @@ function settingsPage(){
  return heading('设置','模型、音频设备与自动化',button('测试语言模型','testConfig')+button('保存设置','saveConfig','','primary'))+
  '<div class="configTabs">'+['语言模型','语音转写','本地模型库','自动化与快捷键'].map((v,i)=>button(v,'configTab',[0,1,3,2][i])).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="config20" data-tab="0"><article><h2>语言模型</h2><p class="muted">负责整理纪要、提取信息和问答。语音识别请在「语音转写」单独设置。</p><label>服务商<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['arkplan','火山方舟 · Agent Plan'],['deepseek','DeepSeek'],['openai','OpenAI'],['anthropic','Anthropic · Claude'],['compatible','自定义服务'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom"><label id="protocolBox">接口协议<select name="protocol"></select></label>'+input('接口地址','endpoint')+input('模型名称','model')+button('探测可用模型','probeModels','','soft')+'<select id="availableModels" aria-label="可用模型" hidden></select>'+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div><small>使用远程模型时，相关会议文本和问题将发送至上方服务。探测模型仅请求目录。</small></div><p class="muted" id="modelHint"></p>'+check('semantic','Agent 对新增定稿转写进行语义补充，发送原话和说话人至所选模型，仅生成待核对建议',c.semantic)+'<p class="muted">'+escapeText(state.modelStatus||'')+'</p><details><summary>检查本机运行环境</summary><div id="inventory">检查中…</div></details></article>'+
  '<aside><h3>在本机运行</h3><p>录音无需安装模型。下载语言模型后，在模型库点击选用并保存。</p>'+button('管理本地模型','configTab',3,'soft')+'</aside></section><section data-tab="3" hidden class="library20"><article id="packs12"></article><article><h2>语言模型 · Ollama</h2><div id="llm-store"></div></article><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('planModel','允许模型规划会后和手动任务，发送目标、标题、近期原话和工具命中数。历史与文档原文留在本机',c.planModel)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><div class="row"><button type="button" data-action="useProject18">填入项目跟进模板</button><button type="button" class="soft" data-action="preview18">用示例会议预览</button></div><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
- '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden class="config20"><article><h2>会议语音转写</h2>'+check('farGain','远场弱音增强 · 本地 SenseVoice / Paraformer',c.farGain)+'<small>适合远距离收音、漏字较多的场景。可能放大噪声，近讲或清晰通话建议关闭。仅作用于识别副本，原录音不变。</small><label>转写服务<select id="audioService">'+[['local','本地识别'],['aliyun','阿里百炼 · Paraformer WSS'],['openai','OpenAI · Audio Transcriptions'],['custom','自定义 · 兼容 Audio Transcriptions']].map(([k,t])=>option(k,t,!c.cloudAudio?'local':c.audioURL.startsWith('wss://')?'aliyun':c.audioURL==='https://api.openai.com/v1/audio/transcriptions'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudAudio" '+(c.cloudAudio?'checked':'')+'><div id="audioRemote" '+(c.cloudAudio?'':'hidden')+'>'+input('完整接口地址 · HTTPS 或百炼北京 WSS','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>已内置断句，无需下载本地语音包。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。测试时仅发送一秒合成静音。</small>'+button('测试语音接口','audioTest','','soft')+'<p role="status" id="audioResult"></p></div><h2>语音合成 · TTS</h2><label>代答声音<select id="ttsService">'+[['local','本地 · 本人授权拟声'],['aliyun','阿里百炼 · CosyVoice WSS'],['openai','OpenAI · Speech'],['custom','自定义 · 兼容 Audio Speech']].map(([k,t])=>option(k,t,!c.cloudTTS?'local':c.ttsURL.startsWith('wss://')?'aliyun':c.ttsURL==='https://api.openai.com/v1/audio/speech'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudTTS" '+(c.cloudTTS?'checked':'')+'><div id="ttsRemote" '+(c.cloudTTS?'':'hidden')+'>'+input('合成接口地址','ttsURL')+input('合成模型','ttsModel')+input('服务商音色 ID','ttsVoice')+'<label>合成密钥<input type="password" name="ttsToken" autocomplete="off" placeholder="同地址留空保留，切回本地即删除"></label><small>合成会发送回复文字。云转写开启且缺少 SenseVoice 时，代答回听会发送合成音频到转写服务。测试仅发送固定短句。</small>'+button('合成试听','ttsTest','','soft')+'<audio id="ttsSample" controls hidden></audio><p role="status" id="ttsResult"></p></div><div id="model-center"></div>'+button('下载语音模型','configTab',3,'link')+'</article><article><h2>设备与声纹</h2><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
+ '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden class="config20"><article><h2>会议语音转写</h2>'+check('farGain','远场弱音增强 · 本地中文模型 / WSS',c.farGain)+'<small>适合远距离收音、漏字较多的场景。可能放大噪声，近讲或清晰通话建议关闭。仅作用于识别副本，原录音不变。</small><label>转写服务<select id="audioService">'+[['local','本地识别'],['aliyun','阿里百炼 · Paraformer WSS'],['volc','火山引擎 · 标准 WSS'],['volcplan','火山 · Agent Plan WSS'],['openai','OpenAI · Audio Transcriptions'],['custom','自定义 · 兼容 Audio Transcriptions']].map(([k,t])=>option(k,t,!c.cloudAudio?'local':c.audioURL.startsWith('wss://openspeech.bytedance.com/')?(c.audioURL.includes('/plan/')?'volcplan':'volc'):c.audioURL.startsWith('wss://')?'aliyun':c.audioURL==='https://api.openai.com/v1/audio/transcriptions'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudAudio" '+(c.cloudAudio?'checked':'')+'><div id="audioRemote" '+(c.cloudAudio?'':'hidden')+'>'+input('完整接口地址 · HTTPS 或百炼、火山 WSS','audioURL')+input('转写模型 / 火山资源 ID','audioModel')+input('火山双密钥 App ID · 其他留空','audioAppId')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议音频，包括自动录制、导入及补转',c.audioConsent)+'<small>已内置断句，无需下载本地语音包。WSS 连续发送音轨，HTTPS 按段上传。测试仅发送一秒静音。</small>'+check('cloudDictation','全局听写、提问与改写使用云转写',c.cloudDictation)+check('cloudReview','会后上传完整音轨复核 · 需开启散会后自动重转',c.cloudReview)+'<small>阿里百炼使用临时存储，火山标准版需极速识别权限，按 20 分钟切分。声纹在本机匹配。</small>'+button('测试语音接口','audioTest','','soft')+'<p role="status" id="audioResult"></p></div><h2>语音合成 · TTS</h2><label>代答声音<select id="ttsService">'+[['local','本地 · 本人授权拟声'],['aliyun','阿里百炼 · CosyVoice WSS'],['volc','火山引擎 · 标准 WSS'],['volcplan','火山 · Agent Plan WSS'],['openai','OpenAI · Speech'],['custom','自定义 · 兼容 Audio Speech']].map(([k,t])=>option(k,t,!c.cloudTTS?'local':c.ttsURL.startsWith('wss://openspeech.bytedance.com/')?(c.ttsURL.includes('/plan/')?'volcplan':'volc'):c.ttsURL.startsWith('wss://')?'aliyun':c.ttsURL==='https://api.openai.com/v1/audio/speech'?'openai':'custom')).join('')+'</select></label><input type="checkbox" hidden name="cloudTTS" '+(c.cloudTTS?'checked':'')+'><div id="ttsRemote" '+(c.cloudTTS?'':'hidden')+'>'+input('合成接口地址','ttsURL')+input('合成模型 / 火山资源 ID','ttsModel')+input('火山双密钥 App ID · 其他留空','ttsAppId')+input('服务商音色 ID','ttsVoice')+'<label>合成密钥<input type="password" name="ttsToken" autocomplete="off" placeholder="同地址留空保留，切回本地即删除"></label><small>合成会发送回复文字。云转写开启且缺少 SenseVoice 时，代答回听会发送合成音频到转写服务。测试仅发送固定短句，WSS 试听会直接播放。</small>'+button('合成试听','ttsTest','','soft')+'<audio id="ttsSample" controls hidden></audio><p role="status" id="ttsResult"></p></div><div id="model-center"></div>'+button('下载语音模型','configTab',3,'link')+'</article><article><h2>设备与声纹</h2><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
 }
 let configTab='0'
 function switchConfig(id){
@@ -420,7 +447,18 @@ async function extra(action,id){
   player.hidden=true
   if(player.src){player.pause();URL.revokeObjectURL(player.src)}
   try{
-   const resp=await api('tts/test',Object.fromEntries(['ttsURL','ttsModel','ttsVoice','ttsToken'].map(k=>[k,f[k].value])))
+   const data=Object.fromEntries(['ttsURL','ttsModel','ttsVoice','ttsToken','ttsAppId'].map(k=>[k,f[k].value]))
+   if(data.ttsURL.startsWith('wss://')){
+    if(player.dataset.active)return
+    const ctx=new AudioContext()
+    player.dataset.active='1'
+    try{
+     await ctx.resume()
+     await playStream(await api('tts/test',{...data,stream:true}),ctx,player,out)
+    }finally{delete player.dataset.active;await ctx.close()}
+    return
+   }
+   const resp=await api('tts/test',data)
    const blob=await resp.blob()
    if(!player.isConnected)return
    player.src=URL.createObjectURL(blob)
@@ -432,7 +470,7 @@ async function extra(action,id){
  if(action==='audioTest'){
   const f=$('config').elements
   $('audioResult').textContent='正在验证语音接口…'
-  try{$('audioResult').textContent=(await json('audio/test',{audioURL:f.audioURL.value,audioModel:f.audioModel.value,audioToken:f.audioToken.value,audioConsent:f.audioConsent.checked})).message}
+  try{$('audioResult').textContent=(await json('audio/test',{audioAppId:f.audioAppId.value,audioURL:f.audioURL.value,audioModel:f.audioModel.value,audioToken:f.audioToken.value,audioConsent:f.audioConsent.checked})).message}
   catch(e){$('audioResult').textContent=e.message}
   return
  }
@@ -983,18 +1021,20 @@ document.addEventListener('change',e=>{
  if(e.target.id==='ttsService'){
   const v=e.target.value,f=$('config').elements
   f.cloudTTS.checked=v!=='local';$('ttsRemote').hidden=!f.cloudTTS.checked
-  f.ttsURL.value=v==='aliyun'?'wss://dashscope.aliyuncs.com/api-ws/v1/inference':v==='openai'?'https://api.openai.com/v1/audio/speech':''
-  f.ttsModel.value=v==='aliyun'?'cosyvoice-v2':v==='openai'?'gpt-4o-mini-tts':''
-  f.ttsVoice.value=v==='aliyun'?'longxiaochun':v==='openai'?'alloy':''
+  f.ttsAppId.value=''
+  f.ttsURL.value=v.startsWith('volc')?'wss://openspeech.bytedance.com/api/v3/'+(v==='volcplan'?'plan/':'')+'tts/bidirection':v==='aliyun'?'wss://dashscope.aliyuncs.com/api-ws/v1/inference':v==='openai'?'https://api.openai.com/v1/audio/speech':''
+  f.ttsModel.value=v.startsWith('volc')?'seed-tts-2.0':v==='aliyun'?'cosyvoice-v3-flash':v==='openai'?'gpt-4o-mini-tts':''
+  f.ttsVoice.value=v.startsWith('volc')?'zh_female_gaolengyujie_uranus_bigtts':v==='aliyun'?'longanyang':v==='openai'?'alloy':''
   f.ttsToken.value='';$('ttsResult').textContent=''
-  $('ttsSample').pause();$('ttsSample').hidden=true
+  delete $('ttsSample').dataset.active;$('ttsSample').pause();$('ttsSample').hidden=true
  }
  if(e.target.id==='audioService'){
   const v=e.target.value,f=$('config').elements
   f.cloudAudio.checked=v!=='local';$('audioRemote').hidden=!f.cloudAudio.checked
-  f.audioURL.value=v==='aliyun'?'wss://dashscope.aliyuncs.com/api-ws/v1/inference':v==='openai'?'https://api.openai.com/v1/audio/transcriptions':''
-  f.audioModel.value=v==='aliyun'?'paraformer-realtime-v2':v==='openai'?'whisper-1':''
-  f.audioToken.value='';f.audioConsent.checked=false
+  f.audioAppId.value=''
+  f.audioURL.value=v.startsWith('volc')?'wss://openspeech.bytedance.com/api/v3/'+(v==='volcplan'?'plan/':'')+'sauc/bigmodel_async':v==='aliyun'?'wss://dashscope.aliyuncs.com/api-ws/v1/inference':v==='openai'?'https://api.openai.com/v1/audio/transcriptions':''
+  f.audioModel.value=v.startsWith('volc')?'volc.seedasr.sauc.duration':v==='aliyun'?'paraformer-realtime-v2':v==='openai'?'whisper-1':''
+  f.audioToken.value='';f.audioConsent.checked=f.cloudDictation.checked=f.cloudReview.checked=false
   $('audioResult').textContent=''
  }
  if(e.target.closest('#editor'))dirty=true

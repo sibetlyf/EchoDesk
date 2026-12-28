@@ -64,6 +64,20 @@ class SecondPass(unittest.TestCase):
         self.assertTrue(all(t[2] for t in chunks))
         self.assertEqual(sum(len(t[1]) for t in chunks),64000)
 
+ def test_recording_only(self):
+    sf.write(app.audio_path(self.mid,'file'),sample('zh_sample.wav')[:80000],16000)
+    with app.db() as c:
+        c.execute("update meetings set status='转写中'")
+        app.engine.configure(c,dict(cloudAudio=True,audioConsent=True,cloudReview=True,
+            audioURL='wss://dashscope.aliyuncs.com/api-ws/v1/inference',audioToken='test-only',
+            audioModel='paraformer-realtime-v2',reviewAudio=True),True)
+    result=dict(transcripts=[dict(sentences=[dict(begin_time=0,end_time=5000,speaker_id=0,text='今天开会。')])])
+    with patch('file_speech.full',return_value=result) as send:
+        app.process_file(self.mid,['file'])
+        self.assertEqual(self.wait()['phase'],'已采用')
+        send.assert_called_once()
+    with app.db() as c:self.assertEqual(c.execute('select text from lines').fetchone()[0],'今天开会。')
+
  def test_ali(self):
     a=sample('zh_sample.wav')[:80000];b=sample('jfk.wav')[:80000]
     sf.write(app.audio_path(self.mid,'system'),np.concatenate([a,b,a]),16000)

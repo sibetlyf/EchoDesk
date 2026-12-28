@@ -6,7 +6,8 @@ import time
 import tkinter as tk
 import win32clipboard as clipboard
 import pythoncom
-from speech import mono, segments, transcribe, np
+import cloud_audio, meeting_stream
+from speech import mono, np
 import pyaudiowpatch as pa
 import engine
 
@@ -304,23 +305,35 @@ def capture(key, cfg, blocked, level=None):
             input_device_index=device["index"],
         )
         frames = []
+        parts, failed = [], []
+        link=None
+        sent=0
+        def push(raw):
+            nonlocal sent
+            x=mono(np.frombuffer(raw,'float32').reshape(-1,channels),rate)
+            link.feed(sent,x)
+            sent+=len(x)
+        if cfg.get("cloudDictation") and cloud_audio.streaming(cfg):
+            link=meeting_stream.Track(cfg,lambda i,x,t:parts.append(t) if t else failed.append(True),
+                lambda text:None,lambda status:None,lambda:failed.append(True))
         try:
             while user.GetAsyncKeyState(key) & 0x8000 and len(frames) < 1800:
                 if user.GetAsyncKeyState(27) & 0x8000 or blocked():
                     return ""
                 frames.append(stream.read(rate // 20))
+                if link and not len(frames)%2:push(b''.join(frames[-2:]))
                 if level:level(np.frombuffer(frames[-1],dtype=np.float32))
+            if link and len(frames)%2:push(frames[-1])
         finally:
             stream.close()
+            if link:link.close()
+        if link and parts and not failed:return cloud_audio.correct(''.join(parts),cfg)
     if not frames:
         return ""
     samples = mono(
         np.frombuffer(b"".join(frames), "float32").reshape(-1, channels), rate
     )
-    return "".join(
-        transcribe(part, cfg["language"], cfg["dictionary"], cfg["dictationAsr"])
-        for _, part in segments(samples)
-    )
+    return cloud_audio.dictate(samples,dict(cfg,cloudDictation=False) if link else cfg)
 
 
 def question(agent, cfg, mid, voice):
@@ -345,6 +358,7 @@ def process(root, key, agent, blocked):
     window = target()
     with agent.db() as c:
         cfg = agent.config(c)
+        if cfg.get('cloudDictation'):cloud_audio.private(c,cfg)
         rooms = c.execute(
             "select id,title from meetings where status in ('准备中','已暂停','录制中')"
         ).fetchall()
@@ -359,7 +373,7 @@ def process(root, key, agent, blocked):
         text="● "
         + (rooms[0][1][:10] + " · " if mid else "")
         + MODES[key]
-        + "中 · 松开结束 · Esc 取消",
+        + (" · 云端" if cfg.get("cloudDictation") else "中") + " · 松开结束 · Esc 取消",
         bg="#261c33",
         fg="white",
     )

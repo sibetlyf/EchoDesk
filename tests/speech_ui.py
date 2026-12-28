@@ -44,9 +44,29 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     assert not field('farGain').is_checked()
     field('farGain').check()
     for prefix,path in [('audio','asr'),('tts','tts')]:
+        for option in ['volc','volcplan']:
+            p.select_option('#'+prefix+'Service',option)
+            address=field(prefix+'URL').input_value()
+            assert address.startswith('wss://openspeech.bytedance.com/api/v3/') and ('/plan/' in address)==(option=='volcplan')
+            assert field(prefix+'AppId').input_value()==''
         p.select_option('#'+prefix+'Service','aliyun')
         assert field(prefix+'URL').input_value().startswith('wss://')
+        if prefix=='tts':
+            assert field('ttsVoice').input_value()=='longanyang'
+            assert field('ttsModel').input_value()=='cosyvoice-v3-flash'
+            def preview(route):
+                assert route.request.post_data_json['stream'] is True
+                route.fulfill(status=200,content_type='audio/pcm',body=bytes(7200))
+            p.route('**/api/tts/test',preview)
+            action('ttsTest')
+            expect(p.locator('#ttsResult')).to_contain_text('试听完成')
+            p.unroute('**/api/tts/test',preview)
+        else:
+            field('cloudReview').check()
+            field('cloudDictation').check()
         p.select_option('#'+prefix+'Service','openai')
+        if prefix=='audio':
+            assert not field('cloudReview').is_checked() and not field('cloudDictation').is_checked()
         field(prefix+'URL').fill(url+'/'+path)
         field(prefix+'Token').fill(path.upper()+'-test-only')
     field('audioConsent').check()

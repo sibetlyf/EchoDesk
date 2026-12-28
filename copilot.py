@@ -128,7 +128,12 @@ class Assistant:
         # Synthesis can vary, even for identical prompts. Generate before the meeting turn.
         for punctuation in (('，',) if cfg['cloudTTS'] else ('，','。','， ')):
             if epoch!=self.serial:raise ValueError('已撤销，请重新试听')
-            wav=cloud_audio.synth(message,cfg) if cfg["cloudTTS"] else voice.synth(self.db,'这是智能助手'+punctuation+answer.strip())
+            if cfg["cloudTTS"]:
+                try:wav=cloud_audio.synth(message,cfg)
+                except ValueError:
+                    # A different voice needs explicit audition. Never arm it implicitly.
+                    return '',cloud_audio.windows_voice(message)
+            else:wav=voice.synth(self.db,'这是智能助手'+punctuation+answer.strip())
             if not available:break
             try:self.check_audio(message,wav)
             except ValueError:continue
