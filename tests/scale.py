@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert docs and docs[0]['id']==1
         _,elapsed=timed(lambda:radar.route(c,mid,3600,'周琪',query),10)
         print('route',elapsed,'ms',flush=True)
+        c.execute("update items set text='我负责周五提交星河测试报告' where id=1")
+        import followup
+        item,elapsed=timed(lambda:followup.match(c,mid,3600,'周琪','星河测试报告进度达到75%',True),20)
+        assert item and item['id']==1
+        print('earliest task of 900',elapsed,'ms',flush=True)
     client=app.app.test_client()
     def fetch(extra=''):
         r=client.get('/api/state?id='+mid+extra,base_url='http://127.0.0.1:'+str(app.PORT),headers={'X-Session':app.TOKEN})

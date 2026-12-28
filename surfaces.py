@@ -16,7 +16,24 @@ def build(db,mid,q,offset=0,keyword=""):
         cfg=engine.Agent(db).config(c)
         stamp=engine.snapshot(c,mid)
         lines=[dict(x) for x in c.execute("select id,speaker,text,start from lines where m=? order by start,id",(mid,))]
-        byid={int(i['line']):i['kind'] for i in c.execute("select * from items where state!='已忽略' and line in (select id from lines where m=?)",(mid,))}
+        byid={}
+        links={}
+        for item in c.execute("""select * from items where state!='已忽略' and line in
+                 (select id from lines where m=?) order by id""",(mid,)):
+            ref=item['line']
+            if byid.get(ref)!='待办':byid[ref]=item['kind']
+            if item['kind']=='待办':
+                links.setdefault(ref,[]).append(('trail','任务轨迹'+(' · '+item['owner'] if item['owner'] else ''),item['id']))
+        if cfg['agent']:
+            for event in c.execute("select * from signal_cards where mid=? and hidden=0 order by id desc",(mid,)):
+                ref=event['line']
+                if event['kind']=='资料' and not(cfg['recall'] and cfg['knowledge']):continue
+                if event['kind']=='任务进度' and event['target']:
+                    action=('trail','进度 · '+event['value'],event['target'])
+                else:
+                    action=('linked',{'任务调整':'核对调整','资料':'打开资料','日程':'查看日程'}.get(event['kind'],event['kind']),event['id'])
+                links.setdefault(ref,[]).append(action)
+                byid.setdefault(ref,event['kind'])
     if not lines:raise ValueError("这场会议还没有逐字稿")
     rows=lines
     if '只看风险' in q:rows=[r for r in rows if re.search('风险|阻塞|失败|尚未|异常|没定|中断|推迟|延期',r['text'])]
@@ -36,7 +53,7 @@ def build(db,mid,q,offset=0,keyword=""):
              '用数字表示原话卡片的编号，不要复述或编造内容。例 {"type":"Column","children":[{"type":"Text","title":"进度"},3,1]}。每个原话编号只出现一次。')
             raw=engine.chat(cfg,instruction,json.dumps({'goal':q[:220],'lines':[[x['id'],x['speaker'],x['text'][:180]] for x in pool]},ensure_ascii=False),1100)
             candidate=json.loads(raw[raw.index('{'):raw.rindex('}')+1])
-            nodes,used=compile_tree(candidate,ids)
+            nodes,used=compile_tree(candidate,ids,links)
             if not used:raise ValueError()
             tree=candidate;source=cfg['model']
         except Exception:source='本地分组 · 模型输出未通过校验'
@@ -47,7 +64,7 @@ def build(db,mid,q,offset=0,keyword=""):
             table.setdefault(k,[]).append(x['id'])
         groups=[dict(type='Column',title=k,children=[dict(type='Text',title=k+' · '+str(len(group))),*group]) for k,group in table.items()]
         tree=dict(type='Tabs' if len(groups)>1 and ('发言人' in q or '分栏' in q) else 'Column',children=groups)
-        nodes,used=compile_tree(tree,ids)
+        nodes,used=compile_tree(tree,ids,links)
     token=uuid.uuid4().hex
     with db() as c:
         if engine.snapshot(c,mid)!=stamp:raise ValueError('会议已经更新，请重新生成')
@@ -59,7 +76,7 @@ def build(db,mid,q,offset=0,keyword=""):
     messages=[{'version':'1.0',op:dict(surfaceId=token,**body)} for op,body in [('createSurface',{'catalogId':'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json'}),('updateComponents',{'components':nodes}),('updateDataModel',{'path':'/','value':model})]]
     return dict(surface=token,source=source,packets=messages,count=len(rows),limit=len(pool),shown=len(used),offset=offset)
 
-def compile_tree(tree,ids):
+def compile_tree(tree,ids,links=None):
     nodes=[];used=set();count=0
     def add(kind,**kw):
         name='n'+str(len(nodes))
@@ -75,10 +92,12 @@ def compile_tree(tree,ids):
             if obj not in ids or obj in used:raise ValueError('引用无效')
             used.add(obj)
             prefix='/facts/'+str(obj)
+            extra=(links or {}).get(obj,[])[:5]
             return add('Card',child=add('Column',children=[
                 add('Text',text={'@path':prefix+'/meta'},variant='caption'),
                 add('Text',text={'@path':prefix+'/text'}),
-                add('Row',children=[action(k,v,line=obj) for k,v in [('source','原文'),('task','转待办'),('note','记笔记'),('star','收藏')]])]))
+                add('Row',children=[action(k,v,line=obj) for k,v in [('source','原文'),('task','转待办'),('note','记笔记'),('star','收藏')]])]+
+                [action(name,title,line=obj,key=key) for name,title,key in extra]))
         kind=obj['type']
         label=str(obj.get('title',''))[:48]
         if kind=='Text':return add('Text',text=label,variant='body')

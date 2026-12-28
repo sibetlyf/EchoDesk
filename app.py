@@ -30,6 +30,7 @@ import queue
 import win32crypt
 import secrets
 import sqlite3
+import followup,tour
 import threading
 import time
 import uuid
@@ -67,8 +68,8 @@ live = copilot.Assistant(db,lambda:current)
 agent_enabled = False
 
 
-def init():
-    with db() as c:
+def init(connect=None):
+    with (connect or db)() as c:
         c.executescript("""
         pragma journal_mode=WAL;
         create table if not exists calendar(id integer primary key,title text,due text,url text,state text default '已计划');
@@ -97,6 +98,8 @@ def init():
         briefcase.setup(c)
         callwatch.setup(c)
         surfaces.schema(c)
+        tour.setup(c)
+        followup.setup(c)
         sync_state.setup(c)
         cols = {r[1] for r in c.execute("pragma table_info(calendar)")}
         if "auto" not in cols:
@@ -171,6 +174,13 @@ def add_line(
         for kind, content, owner, due in facts(
             text, "" if speaker.startswith("发言人 ") or speaker=="未识别" else speaker
         ):
+            if kind=="待办" and followup.HANDOFF.search(content):
+                # Reassignments require explicit approval, never create a second task.
+                kind,owner,due="关键信息","",""
+            elif kind=="待办" and followup.SHIFT.search(content):
+                prior=followup.match(c,mid,key,speaker,content,engine.settings(c)['recall'],True)
+                if prior and (prior['state']=='已确认' or prior['m']!=mid or prior['owner']!=speaker):
+                    kind,owner,due="关键信息","",""
             if (
                 kind in ("待办", "风险与未决")
                 and related_action(c, mid, key, speaker, content, due)
@@ -635,9 +645,19 @@ def list_devices():
 
 
 ITEMS = """select i.*,l.m,l.start,l.track,m.title,
-             (select value from signal_cards sc where sc.target=i.id and sc.hidden=0 order by sc.id desc limit 1) progress from items i
+             (select sc.value from signal_cards sc join lines src on src.id=sc.line
+                join meetings source on source.id=src.m where sc.target=i.id and sc.kind='任务进度' and sc.hidden=0
+                order by source.rowid desc,src.start desc,src.id desc,sc.id desc limit 1) progress from items i
            join lines l on i.line=l.id join meetings m on m.id=l.m """
 
+
+@app.route('/api/tour',methods=['GET','POST'])
+def first_tour():
+    if request.method=='GET':
+        return jsonify(tour.sample(init,add_line))
+    with db() as c:
+        c.execute("update onboarding set dismissed=1 where id=1")
+    return jsonify(ok=True)
 
 @app.get("/api/state")
 def state():
@@ -659,6 +679,7 @@ def state():
         )
         cursor=sync_state.Cursor(c,mid,TOKEN,request.args.get("since"))
         result=dict(cursor=cursor.value,
+            welcome=not c.execute("select dismissed from onboarding where id=1").fetchone()[0],
             recording=recording,
             signals=None if not cursor.dirty('signals') else radar.cards(c,mid) if cfg["agent"] else [],
             revision=rows(c,"select phase,progress,detail,source from rereads where mid=?",(mid,)),
@@ -962,6 +983,19 @@ def control(mid, op):
     return jsonify(ok=True)
 
 
+@app.get('/api/item/<int:key>/history')
+def task_history(key):
+    with db() as c:
+        c.execute('begin')
+        return jsonify(followup.timeline(c,key))
+
+@app.get('/api/signals/<int:key>')
+def get_signal(key):
+    with db() as c:
+        cards=radar.cards(c,'',key)
+        if not cards:raise ValueError('建议已经处理或原文已更新')
+        return jsonify(cards[0])
+
 @app.post("/api/item/<int:key>")
 def edit_item(key):
     data = request.json
@@ -971,11 +1005,17 @@ def edit_item(key):
     ):
         abort(400)
     with db() as c:
+        c.execute('begin immediate')
+        line=c.execute('select l.m,i.* from items i join lines l on i.line=l.id where i.id=?',(key,)).fetchone()
+        if not line:raise ValueError('事项已经移除')
+        if 'previous' in data and data['previous']!=[line[k] for k in ('text','owner','due','state')]:
+            raise ValueError('事项已在其他窗口更新，请刷新后核对')
         c.execute(
             "update items set text=?,owner=?,due=?,state=? where id=?",
             (data["text"], data["owner"], data["due"], data["state"], key),
         )
         c.execute("insert or ignore into human_items select id from items where id=?",(key,))
+        agent.refresh_tasks(c,line["m"])
     return jsonify(ok=True)
 
 
@@ -986,7 +1026,9 @@ def signal_action(key):
         c.execute('begin immediate')
         card=c.execute("select * from signal_cards where id=? and hidden=0",(key,)).fetchone()
         if not card:raise ValueError('建议已经处理或原文已更新')
-        if d['op']=='approve':
+        if d['op']=='applyTask':
+            followup.apply(c,card,d)
+        elif d['op']=='approve':
             radar.approve_change(c,key,d.get('due'))
         elif d['op']=='save':
             if card['kind'] not in ('日程建议','日程冲突'):raise ValueError('该建议不是日程')
@@ -999,6 +1041,7 @@ def signal_action(key):
             c.execute("insert into event_origin values(?,?,?)",(event,card['mid'],card['line']))
             c.execute("update signal_cards set kind='日程',label=?,value=?,event=? where id=?",(title,stamp,event,key))
         elif d['op']=='hide':
+            if card['kind']=='已调整任务':raise ValueError('已确认的调整请在工作台编辑')
             if card['event']:c.execute("update calendar set state='已取消' where id=? and state='会议提及'",(card['event'],))
             c.execute("update signal_cards set hidden=1 where id=?",(key,))
         elif d['op']=='link':
@@ -1006,6 +1049,8 @@ def signal_action(key):
             c.execute("update signal_cards set kind='任务进度',target=?,label=(select text from items where id=?) where id=?",(d['target'],d['target'],key))
             c.execute("insert or ignore into human_items values(?)",(d['target'],))
         else:abort(404)
+        if card['kind'] in ('任务调整','任务进度','进度待关联'):
+            agent.refresh_tasks(c,card['mid'])
     return jsonify(ok=True)
 
 @app.get("/api/audio/<mid>/<track>")

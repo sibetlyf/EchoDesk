@@ -86,7 +86,7 @@ function popup(title,content){
 function listItems(items){
  return items.map(i=>'<article><div class="row between"><span class="tag">'+i.kind+'</span><small>'+i.state+'</small></div><p>'+escapeText(i.text)+'</p>'+
  (i.progress?'<p class="tag">会议提及 · '+escapeText(i.progress)+'</p>':'')+(i.kind==='待办'?'<p class="muted">'+escapeText(i.owner||'负责人待定')+' · '+escapeText(i.due||'期限待定')+'</p>':'')+
- '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button('期限变更 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+button('编辑','edit',i.id)+
+ '<div class="row between">'+button(i.title+' ↗','source',i.id,'link')+(i.evidence?button('期限变更 ↗','hit',i.m+':'+i.evidence,'link'):'')+'<div class="row">'+(i.kind==='待办'?button('任务轨迹','trail14',i.id,'link'):'')+button('编辑','edit',i.id)+
  (i.state==='待核对'?button('确认','confirm',i.id,'primary'):i.kind==='待办'&&i.state!=='已忽略'?button(i.state==='已完成'?'重新打开':'完成','done',i.id):'')+'</div></div></article>').join('')
 }
 function board(){
@@ -266,7 +266,7 @@ async function saveConfig(test){
 function signalView(limit=3){
  const cards=state.signals||[]
  if(!cards.length)return ''
- return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.note?'打开原文':s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
+ return '<section class="routing12"><div class="row between"><strong>会议联动</strong>'+button('查看全部 · '+cards.length,'allSignals','','link')+'</div>'+cards.slice(0,limit).map(s=>'<div class="row"><small class="tag">'+escapeText(s.kind)+'</small><span class="fill11">'+escapeText(s.label)+'</span>'+button(s.kind==='任务调整'?'核对调整':s.kind==='已调整任务'?'查看轨迹':s.note?'打开原文':s.value?.replace('T',' ').slice(0,16)||'核对','signal',s.id,'soft')+'</div>').join('')+'</section>'
 }
 function roomPanel(){
  const m=current()
@@ -693,7 +693,7 @@ async function act(action,id,b){
  if(['save','confirm','done','ignore'].includes(action)){
   const values=action==='save'?Object.fromEntries(new FormData($('item'))):item
   const next=action==='ignore'?'已忽略':action==='done'&&item.state!=='已完成'?'已完成':'已确认'
-  await json('item/'+id,{...values,state:next})
+  await json('item/'+id,{...values,state:next,previous:[item.text,item.owner,item.due,item.state]})
   dialog.close()
   await refresh()
   return

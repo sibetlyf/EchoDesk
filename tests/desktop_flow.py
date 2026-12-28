@@ -42,7 +42,9 @@ with tempfile.TemporaryDirectory() as f:
     action('detect');p.locator('.rule').first.wait_for();snap('detect')
     action('chooseApp');p.locator('#processList .rule').first.wait_for()
     p.locator('#processFind').fill('python')
+    assert p.locator('#processList .rule strong').first.inner_text().lower()=='python.exe'
     c('#processList .rule:visible [data-action=rule]')
+    assert 'python.exe' in p.locator('#rule11 small').first.inner_text().lower()
     action('saveRule')
     p.locator('.rule [data-action=delRule]').first.wait_for()
     p.wait_for_timeout(4400)

@@ -122,6 +122,8 @@ class Supervisor:
         self.db,self.begin,self.control,self.current=db,begin,control,current
         self.lives={};self.bindings={};self.states={};self.lock=threading.RLock()
         self.stop=threading.Event()
+        self.rescan=threading.Event()
+        self.generation=0
         self.notify=lambda m:None
         self.problem=''
     def log(self,mid,kind,detail):
@@ -152,6 +154,8 @@ class Supervisor:
                 self.control(self.bindings.pop(key),'finish')
                 self.lives[key]=Life('blocked')
             else:self.lives.pop(key,None)
+            self.generation+=1
+            self.rescan.set()
     def apply(self,key,name,mode,signal,now,grace,options):
         with self.lock:
             life=self.lives.setdefault(key,Life())
@@ -180,7 +184,9 @@ class Supervisor:
                 self.log(mid,action,{'suspend':'失去通话信号，暂停采集','resume':'通话恢复，继续同一份转写','finish':'已确认结束或重连超时，开始整理'}[action])
                 if action=='finish':self.bindings.pop(key,None)
     def scan(self):
-        rules,grace=self.config()
+        with self.lock:
+            rules,grace=self.config()
+            generation=self.generation
         procs=desktop()
         custom=desktop(True) if any(x not in APPS for x in rules) else {}
         states={}
@@ -195,18 +201,23 @@ class Supervisor:
                 sig=classify(k,windows,ui_probe([h for h,_,_ in windows]) if mode!='off' else '')
                 if sig=='absent':sig='running'
             with self.lock:
-                fresh,newgrace=self.config()
-                if fresh.get(k,{})!=r:continue
-                self.apply(k,name,mode,sig,time.monotonic(),newgrace,json.loads(r.get('options','{}')))
+                # A rule edit can race a slow window probe. Never apply a stale grant.
+                if generation!=self.generation:return
+                if mode=='auto' or k in self.bindings:
+                    fresh,grace=self.config()
+                    if fresh.get(k,{})!=r:continue
+                self.apply(k,name,mode,sig,time.monotonic(),grace,json.loads(r.get('options','{}')))
                 life=self.lives[k]
                 states[k]=dict(key=k,name=name,signal=sig,mode=mode,phase=life.phase,mid=self.bindings.get(k,''),custom=k not in APPS)
-        self.states=states
+        with self.lock:
+            if self.generation==generation:self.states=states
     def loop(self):
         while not self.stop.is_set():
+            self.rescan.clear()
             try:self.scan();self.problem=''
             except Exception as e:self.problem=str(e)[:130]
             # Fast second sample on entry/reconnection; retain the two-signal requirement.
             settling=any(l.count==1 and l.last in ('live','ended') for l in self.lives.copy().values())
-            self.stop.wait(.32 if settling else .85 if self.bindings else 1.0)
+            self.rescan.wait(.24 if settling else .65 if self.bindings else .85)
 
 

@@ -18,8 +18,11 @@ export function extension(ctx){
  })
  document.addEventListener('input',e=>{
  if(e.target.id==='processFind'){
-  const s=e.target.value.toLowerCase()
-  for(let item of document.querySelectorAll('#processList .rule'))item.hidden=!item.textContent.toLowerCase().includes(s)
+  const s=e.target.value.trim().toLowerCase()
+  const list=$('processList')
+  const rank=a=>!s?0:a.name===s||a.name===s+'.exe'?0:a.name.startsWith(s)?1:a.name.includes(s)?2:a.path.toLowerCase().includes(s)?3:4
+  const matches=apps.filter(a=>rank(a)<4).sort((a,b)=>rank(a)-rank(b))
+  list.innerHTML=processRows(matches)
  }
  })
  document.addEventListener('change',e=>{
@@ -74,9 +77,12 @@ async function detect(){
  (r.mid?b('返回会议','meeting',r.mid):r.signal==='live'||r.signal==='possible'?b('开始记录','monitorRoom',r.key,'soft'):'')+b('触发规则','rule',r.key)+(r.custom?b('移除','delRule',r.key):'')+'</div>').join('')+'</div><div class="row"><label class="fill11">重连等待时间（秒）<input type="number" min="15" max="900" id="grace" value="'+x.grace+'"></label>'+b('保存等待时间','saveGrace')+'</div><small>暂时失联会暂停自动采集，重新连接后续写同一份转写。收到明确结束信号或超过等待时间后整理。手动暂停会保留。</small><p class="warn">'+esc(x.problem)+'</p><details><summary>最近触发记录</summary>'+x.events.map(v=>'<p>'+esc(v.at+' · '+v.detail)+'</p>').join('')+'</details>')
 }
 let apps=[]
+function processRows(entries){
+ return entries.map(a=>'<div class="rule"><div class="fill11"><strong>'+esc(a.name)+'</strong> <small>'+esc(a.path)+'</small></div>'+b('添加','rule',a.key,'soft')+'</div>').join('')||'<p class="muted">未找到运行中的程序。请启动后刷新列表。</p>'
+}
 async function pick(){
  apps=await api.json('running')
- api.popup('选择正在运行的软件','<p>按程序路径识别。选中后可选择提醒或自动记录，程序退出将触发重连等待。</p><input id="processFind" placeholder="输入程序名，如 Zoom、Wemeet…" aria-label="搜索运行中的软件"><div id="processList">'+apps.map(a=>'<div class="rule"><div class="fill11"><strong>'+esc(a.name)+'</strong> <small>'+esc(a.path)+'</small></div>'+b('添加','rule',a.key,'soft')+'</div>').join('')+'</div>'+b('返回','detect'))
+ api.popup('选择正在运行的软件','<p>按程序路径识别。选中后可选择提醒或自动记录，程序退出将触发重连等待。</p><input id="processFind" placeholder="输入程序名，如 Zoom、Wemeet…" aria-label="搜索运行中的软件"><div id="processList">'+processRows(apps)+'</div>'+b('刷新列表','chooseApp')+b('返回','detect'))
  $('processFind').focus()
 }
 async function rule(id){
@@ -84,7 +90,7 @@ async function rule(id){
  if(!r)throw Error('请重新选择应用')
  const devices=await api.json('devices').catch(()=>[])
  const custom=id.startsWith('exe-')
- api.popup('触发规则 · '+esc(r.name),'<form id="rule11"><p>'+(custom?'只要该程序运行即触发，包括程序在后台空闲的时间。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+api.devicesView(devices)+'<p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。设备变更时需要重新选择。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+b('保存触发规则','saveRule',id,'primary'))
+ api.popup('触发规则 · '+esc(r.name),'<form id="rule11">'+(r.path?'<small style="overflow-wrap:anywhere">'+esc(r.path)+'</small>':'')+'<p>'+(custom?'只要该程序运行即触发，包括程序在后台空闲的时间。浏览器、聊天软件建议选择提醒。':'只有连续检测到会中窗口或通话控件才触发。仅打开客户端不会自动录制。')+'</p><label>触发后<select name="mode" id="ruleMode">'+[['ask','提醒我确认'],['auto','自动开始录音和转写'],['off','关闭此规则']].map(([v,t])=>opt(v,t,r.mode||'ask')).join('')+'</select></label><div id="autoTracks" '+(r.mode==='auto'?'':'hidden')+'>'+api.devicesView(devices)+'<p>系统回放包含整台设备的声音，可能包含其他应用的内容。授权会持续生效，直到关闭规则。设备变更时需要重新选择。</p><label class="row"><input type="checkbox" name="consent">我已获准为该应用的会议自动录音</label></div></form>'+(r.mid?'<p class="warn">修改规则将结束当前自动记录。</p>':'')+b('返回检测','detect')+(custom?b('重新选择','chooseApp'):'')+b('保存触发规则','saveRule',id,'primary'))
  for(let [track,info] of Object.entries(r.tracks||{})){
   const dev=devices.find(d=>d.name===info.name&&d.loop===(track==='system'))
   if(dev)$('rule11').elements[track].value=dev.id
@@ -130,6 +136,14 @@ async function make(goal,offset=0,keyword=''){
    return '已保存至私人笔记'
   }
   if(!Number.isInteger(context.line))return
+  if(name==='trail'||name==='linked'){
+    const intent=name==='trail'?'trail14':'signal'
+    const key=Number(context.key)
+    if(!Number.isInteger(key))return
+    await extras(intent,String(key))
+    closeCanvas()
+    return
+  }
   if(name==='source'){ $('dialog').close();document.querySelector('#toolbar')?.focus();await api.openHit(mid+':'+context.line);return }
   if(!['note','task','star'].includes(name))return
   await extras('applyCanvas',name+':'+context.line)
@@ -196,7 +210,7 @@ export async function extras(a,id,el){
    const items=state.signals
    api.popup('会议联动','<div class="routeTabs13" role="group" aria-label="联动类型"></div><div class="routes13"></div>')
    const tabs=document.querySelector('#dialog .routeTabs13'),box=document.querySelector('#dialog .routes13')
-   for(const [category,pattern] of [['全部',/.*/],['资料',/资料/],['日程',/日程|改期|取消|变更/],['进度',/进度/]]){
+   for(const [category,pattern] of [['全部',/.*/],['资料',/资料/],['日程',/日程|改期|取消|变更/],['任务',/进度|任务/]]){
      const list=items.filter(x=>pattern.test(x.kind))
      if(!list.length&&category!=='全部')continue
      const chip=document.createElement('button')
@@ -205,17 +219,42 @@ export async function extras(a,id,el){
      chip.onclick=()=>{
        for(const t of tabs.children)t.setAttribute('aria-pressed',String(t===chip))
        box.innerHTML=list.map(s=>{
-         const action=s.note?'打开文档':s.operation?'核对变更':s.kind==='变更待核对'?'查看日历':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程'
+         const action=s.kind==='任务调整'?'核对调整':s.kind==='已调整任务'?'查看轨迹':s.note?'打开文档':s.operation?'核对变更':s.kind==='变更待核对'?'查看日历':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程'
          const value=s.operation?(s.original_due.slice(0,16).replace('T',' ')+' → '+(s.operation==='cancel'?'取消':s.value.slice(0,16).replace('T',' ')||'待确认')):s.value.replace('T',' ')
-         return '<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.note?'来自已共享笔记':value)+'</small></div><h3>'+esc(s.label)+'</h3>'+(s.note?'<blockquote>'+esc(s.value)+'</blockquote>':'')+'<p>'+esc(s.text)+'</p><div class="row">'+b(action,'signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+b(s.event?'移出日历':'忽略','hideSignal',s.id,'link')+'</div></article>'
+         return '<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.note?'来自已共享笔记':value)+'</small></div><h3>'+esc(s.label)+'</h3>'+(s.note?'<blockquote>'+esc(s.value)+'</blockquote>':'')+'<p>'+esc(s.text)+'</p><div class="row">'+b(action,'signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+(s.applied?'':b(s.event?'移出日历':'忽略','hideSignal',s.id,'link'))+'</div></article>'
        }).join('')||'<p>暂时没有需要处理的联动信息。</p>'
      }
      if(category==='全部')chip.click()
    }
    break}
+ case 'trail14':{
+   const data=await json('item/'+id+'/history'),t=data.item
+   const events=data.events.map(e=>'<article><div class="row between"><strong>'+esc(e.kind)+'</strong><span class="tag">'+esc(e.value||e.speaker||'未识别')+'</span></div><p>'+esc(e.text)+'</p><div class="row between"><small>'+esc(e.created.slice(0,10))+' · '+esc(e.title)+'</small>'+b('定位发言','hit',e.m+':'+e.id,'link')+(e.kind==='任务调整'?b('核对调整','signal',e.card,'soft'):'')+'</div></article>').join('')
+   api.popup('任务轨迹','<h3>'+esc(t.text)+'</h3><p>'+esc([t.owner||'未指定',t.due||'期限待定',t.state].join(' · '))+'</p><section class="taskTrail14">'+events+'</section>')
+   break}
+ case 'applyTask14':{
+   const key=$('target14')?.value
+   const selected=$('target14')?.selectedOptions[0]
+   const before=selected?.dataset.before?JSON.parse(selected.dataset.before):null
+   if($('target14')&&!key)throw Error('请先选择原任务')
+   await json('signals/'+id,{op:'applyTask',target:key,before})
+   $('dialog').close();await api.refresh();api.notify('任务已更新，可在工作台查看轨迹')
+   break}
  case 'signal':{
-   const s=state.signals.find(x=>x.id===Number(id))
-   if(!s)throw Error('信息已更新，请重新打开')
+   const s=await json('signals/'+id)
+   if(s.kind==='已调整任务'){await extras('trail14',s.target);break}
+   if(s.kind==='任务调整'){
+     const title='核对任务调整'
+     const list=state.items.filter(x=>x.kind==='待办'&&['待核对','已确认'].includes(x.state))
+     const chooser=s.target?'<h3>'+esc(s.old_text)+'</h3>':'<label>未找到唯一对应的任务<select id="target14"><option value="">请选择原任务</option>'+list.map(x=>'<option value="'+x.id+'" data-before="'+esc(JSON.stringify([x.text,x.owner,x.due,x.state]))+'">'+esc(x.title+' · '+x.text)+'</option>').join('')+'</select></label>'
+     api.popup(title,chooser+'<div id="change14"></div><blockquote>'+esc(s.text)+'</blockquote><small>确认后更新工作台负责人和期限，保留原始发言，不通知其他人。</small><div class="row">'+b('保留原安排','hideSignal',id)+b('确认调整','applyTask14',id,'primary')+'</div>')
+     const preview=()=>{
+       const item=s.target?{owner:s.old_owner,due:s.old_due}:list.find(t=>String(t.id)===$('target14').value)
+       const row=(label,old,next)=>'<div class="row"><small>'+label+'</small><span>'+esc(old||'待确认')+'</span><span>→</span><strong>'+esc(next||old||'待确认')+'</strong></div>'
+       $('change14').innerHTML=row('负责人',item?.owner,s.new_owner)+row('期限',item?.due,s.new_due)
+     }
+     if($('target14'))$('target14').onchange=preview
+     preview();break}
    if(s.note){
      $('dialog').close()
      await api.act('openNote',String(s.note))

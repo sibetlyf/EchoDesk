@@ -42,7 +42,22 @@ with tempfile.TemporaryDirectory() as folder:
         b=api('notes',dict(title='个人记录',body=q))
         api('knowledge',dict(id=a['id'],share=True))
         assert api('state')['shared']==[a['id']]
+        api('settings/save',dict(provider='rules',archive=False))
+        mid=api('join',dict(title='工程周会',url=''))['id']
+        api('room/'+mid+'/line',dict(text='陈可：我负责周五提交北斗校准报告。'))
+        key=next(x['id'] for x in api('state')['items'] if x['kind']=='待办')
+        api('meeting/'+mid+'/stop',{})
+        for attempt in range(40):
+            if any(x['phase']=='已整理' for x in api('state')['reports']):break
+            time.sleep(.1)
+        else:raise AssertionError('old meeting failed to archive')
     with run(new,folder) as api:
+        assert not api('state')['welcome']
+        current=api('join',dict(title='工程周会跟进',url=''))['id']
+        api('room/'+current+'/line',dict(text='陈可：北斗校准报告进度已完成80%。'))
+        task=next(i for i in api('state')['items'] if i['id']==key)
+        assert task['progress']=='80%',task
+        assert len(api('item/'+str(key)+'/history')['events'])==2
         assert api('state')['shared']==[a['id']]
         results=api('knowledge?q='+q)['items']
         assert len(results)==1 and results[0]['id']==a['id'] and '气压稳定' in results[0]['excerpt']
@@ -57,5 +72,6 @@ with tempfile.TemporaryDirectory() as folder:
     with closing(sqlite3.connect(str(Path(folder)/'meetings.sqlite'))) as c:
         assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
         assert not c.execute('pragma foreign_key_check').fetchall()
+        c.execute("insert into task_search(task_search,rank) values('integrity-check',1)")
         c.execute("insert into published_search(published_search,rank) values('integrity-check',1)")
     print('MIGRATION PASS old database, private exclusion, long note edit, restart, revoke, integrity')

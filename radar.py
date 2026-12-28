@@ -2,7 +2,7 @@
 from datetime import datetime,timedelta
 import re
 from analysis_engine import terms
-import engine,passages
+import engine,passages,followup
 from difflib import SequenceMatcher
 NUM='零一二三四五六七八九'
 EVENT=re.compile('开会|例会|评审|复盘|周会|晨会|会议|约个会|评估会|对齐会|同步会|碰头|讨论会|开个会|培训|面试|演示会|站会')
@@ -181,23 +181,17 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None):
             event=c.execute("insert into calendar(title,due,url,state,auto,mid) values(?,?,'','会议提及',0,?)",(title,due,mid)).lastrowid
             c.execute('insert into event_origin values(?,?,?)',(event,mid,line))
             card('日程',title,due,event=event)
+        if not changed and not EVENT.search(phrase):
+            followup.propose(c,mid,line,speaker,phrase,cfg['recall'])
         value=progress(phrase)
         if not value:continue
-        matches=[]
-        tokens=topic(phrase)
-        for item in c.execute("""select i.id,i.text,i.owner,l.m from items i join lines l on l.id=i.line
-            where i.kind='待办' and i.state in ('已确认','待核对') and l.id!=? and (l.m=? or ?)
-            order by i.id desc limit 400""",(line,mid,cfg['recall'])):
-            score=len(topic(item['text'])&tokens)
-            if score>=2 and (not item['owner'] or not speaker or item['owner']==speaker or item['owner'] in phrase):
-                matches.append((score+(item['m']==mid),item['id'],item['text']))
-        matches.sort(reverse=True)
-        hit=matches[0] if matches and (len(matches)==1 or matches[0][0]>matches[1][0]) else None
-        card('任务进度' if hit else '进度待关联',hit[2] if hit else phrase,value,target=hit[1] if hit else None)
+        hit=followup.match(c,mid,line,speaker,phrase,cfg['recall'])
+        card('任务进度' if hit else '进度待关联',hit['text'] if hit else phrase,value,target=hit['id'] if hit else None)
 
-def cards(c,mid):
+def cards(c,mid,key=None):
     cfg=engine.settings(c)
-    return [dict(x) for x in c.execute("""select s.*,l.text,l.start,p.original_due,p.operation from signal_cards s join lines l on l.id=s.line left join schedule_change p on p.card=s.id
-        left join calendar e on e.id=s.event left join library b on b.nid=s.note
-        where (?='' or s.mid=?) and s.hidden=0 and (s.kind!='资料' or (? and b.nid is not null))
-        and (s.kind!='日程' or e.state='会议提及') order by s.id desc limit 40""",(mid,mid,cfg['knowledge'] and cfg['recall']))]
+    return [dict(x) for x in c.execute("""select s.*,l.text,l.start,p.original_due,p.operation,
+        t.old_text,t.old_owner,t.old_due,t.new_owner,t.new_due,t.applied from signal_cards s join lines l on l.id=s.line left join schedule_change p on p.card=s.id
+        left join task_changes t on t.card=s.id left join calendar e on e.id=s.event left join library b on b.nid=s.note
+        where (?='' or s.mid=?) and (? is null or s.id=?) and s.hidden=0 and (s.kind!='资料' or (? and b.nid is not null))
+        and (s.kind!='日程' or e.state='会议提及') order by s.id desc limit 40""",(mid,mid,key,key,cfg['knowledge'] and cfg['recall']))]

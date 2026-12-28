@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import Welcome from './Welcome'
 import {GridStack} from 'gridstack'
 import 'gridstack/dist/gridstack.min.css'
 import {gsap} from 'gsap'
@@ -164,6 +165,7 @@ export function Home({state:s,calendar}){
  <div className="tools11"><i/><button data-action="detect" className="indicator">{active?active.name+' · '+(active.mid?'正在记录':'检测到应用活动'):'检测到会议时按规则处理'}<Settings2/>检测设置</button>
  <div className="fill11"/>{prev&&<button onClick={()=>{save(prev);before(null)}}><Undo2/>撤销</button>}
  <button className="soft" onClick={()=>show('widgets')}><Plus/>添加卡片</button><button onClick={()=>edit(!editing)}><PanelsTopLeft/>{editing?'完成整理':'整理布局'}</button></div>
+ {!editing&&<Welcome initial={s.welcome&&!s.meetings.length&&!s.recording} hasModel={s.audioReady} Markdown={Markdown}/>}
  {editing&&<div className="tips11">拖动六点手柄混排，拖动右侧、底边或右下角调整大小。按 Shift 和方向键也可缩放。<button onClick={()=>{before(source.current);save(empty())}}>恢复默认布局</button></div>}
  {active&&!active.mid&&!s.recording&&<div className="tips11"><strong>{active.name}</strong>　{active.custom?'已启动，需确认是否为会议':'发现会中活动'}<span className="fill11"/>{button('ignoreSignal','忽略',null,active.key)}{button('monitorRoom','确认记录',Mic,active.key,'soft')}</div>}
  {s.audioReady===false&&<div className="tips11"><AudioLines/>转写模型尚未安装。可先记录文字会议，或在设置里下载、导入语音包。{button('settings','配置模型',Settings2)}</div>}

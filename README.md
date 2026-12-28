@@ -24,7 +24,7 @@ npm run build
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-打包时 models 目录仅保留待分发模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.3.0-x64.exe。
+打包时 models 目录仅保留待分发模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.4.0-x64.exe。
 
 ## 扩展模块与测试
 
@@ -32,10 +32,13 @@ npm run build
 - packs.py 单独管理按需下载和离线导入。cloud_audio.py 接受显式授权后的兼容音频接口。owned.py 使用 Windows Job Object 约束自行启动的推理服务。
 - tests/cold.py 接受已安装 EchoDesk.exe 的绝对或相对路径，测试空目录首次启动、五个独立模型包、知识关联、问答与自定义模板。tests/desktop_flow.py 重放布局与业务交互，tests/downloads.py 向临时目录下载并校验语音模型。
 - tests/probe.py、tests/chain.py 需要用 .NET Framework csc 把 tests/Fixture.cs 编译为 test-output/Fixture.exe。tests/loopback.py 使用相同源码编译为 EchoDeskFlowFixture.exe，要求空闲的非默认 Realtek 数字输出。它不会选择麦克风。
-## 1.3.0 本机评估
+## 1.4.0 本机评估
 
 会中定稿在同一 SQLite 事务调用 radar.py，持久化带引用的文档、日历和进度候选。copilot.py 独立处理提问、检索、过期和取消。personal_voice.py 仅从独立授权样本生成语音。review.py 从完整录音生成新的候选，engine.py 在复核结束后归档。office.py 负责内容级转换。
 
-执行 python -m unittest test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
+执行 python -m unittest test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
 
 长会议性能使用 tests/scale.py 复现。同步接口首次返回全量状态，此后携带同一会议的 cursor 作为 since 按变更拉取。passages.py 使用 SQLite FTS5 trigram 索引已共享的笔记，首次启动自动建索引。当前打包环境 SQLite 3.45.3 在长笔记替换时使用 FTS5 secure-delete 会导致索引完整性检查失败，所以索引使用标准删除标记，数据库保留 PRAGMA secure_delete=ON。取消共享会立即使笔记不可检索，不承诺抹除磁盘、WAL 或备份中的残留数据。
+
+
+1.4.0 首次使用体验使用 tour.py 创建临时内存库，运行正式提取和纪要模块。followup.py 在 FTS5 中匹配先前的未完成任务，提供交接建议与发言时间线。tests/first_run.py 覆盖无模型引导、历史保护、A2UI 确认调整及跨会定位。宣传片视觉素材和制作流程见 [promo](promo/README.md)。可执行程序不含示例录音、影片或宣传配乐。

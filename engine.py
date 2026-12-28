@@ -1,6 +1,6 @@
 """Local model lifecycle, preferences, grounded Q&A and meeting follow-up."""
 
-import json
+import json,re
 import minutes,briefcase,cloud_audio
 import uuid
 import os
@@ -60,6 +60,8 @@ def setup(c):
     create table if not exists reports(mid text primary key references meetings on delete cascade,phase text,body text,stamp text);
     create table if not exists messages(id integer primary key,mid text references meetings on delete cascade,question text,answer text,refs text);
     create table if not exists rooms(mid text primary key references meetings on delete cascade,url text);
+    create table if not exists report_plan(mid text primary key references meetings(id) on delete cascade,
+      spec text not null,chosen text not null);
     create table if not exists agent_pauses(mid text primary key references meetings on delete cascade);
     create table if not exists publications(mid text primary key references meetings on delete cascade,nid integer references notes on delete set null);
     update reports set phase='已中断，可重新整理' where phase='整理中';
@@ -298,7 +300,7 @@ class Agent:
             last = c.execute("select * from reports where mid=?", (mid,)).fetchone()
             if last and (
                 last["phase"] == "整理中"
-                or (not manual and last["stamp"].split("/")[0] == stamp.split("/")[0])
+                or (not manual and last["phase"]=="已整理" and last["stamp"].split("/")[0] == stamp.split("/")[0])
             ):
                 return
             c.execute(
@@ -362,6 +364,11 @@ class Agent:
                 c.execute("begin immediate")
                 if self.valid(c,mid,stamp,cfg):
                     if history and minutes.recall(c,mid,lines)!=history:history=[]
+                    # Store the original layout and ranking only, never provider credentials.
+                    chosen=''.join('['+n+']' for n in re.findall(r'\[(\d{1,12})\]',body))
+                    spec={k:cfg[k] for k in ('format','template','recall')}
+                    spec['history']=[r['id'] for r in history]
+                    c.execute('insert or replace into report_plan values(?,?,?)',(mid,json.dumps(spec,ensure_ascii=False),chosen))
                     body,audit=minutes.assemble(c,mid,lines,cfg,body,history)
                     c.execute("insert or replace into report_scores values(?,?)",(mid,json.dumps(audit,ensure_ascii=False)))
                     briefcase.event(c,mid,"按模板归档",str(len(audit["headings"]))+" 个章节 · "+str(len(audit["quoted"]))+" 条可定位来源")
@@ -375,6 +382,28 @@ class Agent:
                         if cfg['knowledge']:
                             c.execute("""insert or ignore into library(nid,kind) select p.nid,'会议纪要' from publications p join notes n on p.nid=n.id
                                 where p.mid=? and n.version=1 and not exists (select 1 from unlinked where nid=n.id)""",(mid,))
+
+    def refresh_tasks(self,c,mid):
+        """Rebuild the affected meeting locally, retaining template, sources and edited notes."""
+        row=c.execute("""select p.*,r.stamp from report_plan p join reports r on p.mid=r.mid
+            where p.mid=? and r.phase='已整理' and not exists(select 1 from agent_pauses where mid=p.mid)""",(mid,)).fetchone()
+        cfg=settings(c)
+        if not row or not cfg['agent'] or snapshot(c,mid)!=row['stamp'].split('/')[0]:return
+        plan=json.loads(row['spec'])
+        plan['recall']=plan['recall'] and cfg['recall']
+        history=[]
+        if plan['recall']:
+            for key in plan['history']:
+                ref=c.execute("""select l.id,l.text,m.title,m.created from lines l join meetings m on m.id=l.m
+                    where l.id=? and m.status='已整理'""",(key,)).fetchone()
+                if ref:history.append(ref)
+        lines=c.execute('select * from lines where m=? order by start,id',(mid,)).fetchall()
+        body,audit=minutes.assemble(c,mid,lines,plan,row['chosen'],history)
+        c.execute("update reports set body=? where mid=?",(body,mid))
+        c.execute("insert or replace into report_scores values(?,?)",(mid,json.dumps(audit,ensure_ascii=False)))
+        if cfg['archive'] and c.execute("select 1 from publications where mid=?",(mid,)).fetchone():
+            self.publish(c,mid,body)
+        briefcase.event(c,mid,'更新纪要事项','按原模板在本机更新，保留已编辑笔记')
 
     def publish(self, c, mid, body):
         title = c.execute("select title from meetings where id=?", (mid,)).fetchone()[0]
