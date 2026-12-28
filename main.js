@@ -243,7 +243,7 @@ function settingsPage(){
  const input=(label,key,type='text')=>'<label>'+label+'<input name="'+key+'" type="'+type+'" value="'+escapeText(c[key])+'"></label>'
  return heading('设置','模型、音频设备与自动化',button('测试连接','testConfig')+button('保存设置','saveConfig','','primary'))+
  '<div class="configTabs">'+['模型','音频与声纹','自动化与快捷键'].map((v,i)=>button(v,'configTab',i)).join('')+'</div><p id="connection" role="status"></p><form id="config"><section class="grid" data-tab="0"><article id="packs12"></article><div class="providers12"><div id="model-center"></div><article><h2>语言模型</h2><label>服务<select id="provider" name="provider">'+[['bundled','本地 · Qwen2.5 1.5B（需另装）'],['ollama','Ollama'],['ali','阿里云 · 百炼'],['volcano','火山引擎 · 方舟'],['compatible','自定义 · OpenAI 兼容'],['rules','仅本地规则']].map(([k,v])=>option(k,v,c.provider)).join('')+'</select></label><div id="custom">'+input('接口地址','endpoint')+input('模型名称','model')+'<div id="secret"><label>API Key<input name="key" type="password" autocomplete="off" placeholder="'+(c.hasKey?'已加密保存，留空保留':'可选')+'"></label>'+check('clearKey','清除已保存密钥',false)+'</div>'+check('allowRemote','允许向此远程接口发送所需会议内容与问题',false)+'</div><p class="muted" id="modelHint"></p><div id="llm-store"></div><details><summary>查看本机服务与语音组件</summary><div id="inventory">检查中…</div></details></article>'+
- '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
+ '</div><div id="catalog"></div></section><section class="grid" data-tab="2" hidden><article><h2>自主 Agent</h2>'+check('agent','会中建议与会后自动整理',c.agent)+check('styleLocal','从本机麦克风发言学习常用开场语，仅用于回复草稿',c.styleLocal)+check('knowledge','新纪要归入本地知识库，允许关联检索',c.knowledge)+check('predict','输入时显示本地预测建议',c.predict)+check('archive','自动存入关联笔记，保留人工修改',c.archive)+input('跟进目标','goal')+check('recall','自动关联历史会议（仅向内置模型提供历史原文）',c.recall)+'<label>纪要结构<select name="format">'+[['standard','通用纪要'],['project','项目进展'],['actions','行动项清单'],['custom','自定义章节']].map(([v,label])=>option(v,label,c.format)).join('')+'</select></label><label>纪要模板 · Markdown<textarea maxlength="1800" rows="5" name="template" placeholder="自定义时，使用 ## 决策、## 任务、## 风险 等独立标题。">'+escapeText(c.template||'')+'</textarea></label><div class="row"><button type="button" data-action="useProject18">填入项目跟进模板</button><button type="button" class="soft" data-action="preview18">用示例会议预览</button></div><small>自定义每行输入 ## 标题，最多 16 节。识别行动项、决策、风险、进展、历史等主题。其他标题按关键词查找。模型只选择证据，缺失字段不推测。</small>'+'<small>识别出的待办与关键内容自动进入工作台，外发前请核对。</small></article>'+
  '<article><h2>全局语音输入</h2>'+check('hotkeys','启用 Windows 全局快捷键',c.hotkeys)+'<p class="muted">Ctrl + Alt + 空格　听写<br>Ctrl + Alt + Q　提问（唯一准备中或暂停的会议会关联问答）<br>Ctrl + Alt + E　改写所选文字</p><small>录制时请先暂停并在会议端静音。松开快捷键后可编辑、存为本地笔记或确认写回。</small><small id="keyStatus">'+escapeText(state.hotkeyStatus||'')+'</small></article></section><section data-tab="1" hidden><article><h2>语音与声纹</h2><details '+(c.cloudAudio?'open':'')+'><summary>会议语音转写 · '+(c.cloudAudio?'云端':'本地')+'</summary>'+check('cloudAudio','改用兼容 Audio Transcriptions 的云服务',c.cloudAudio)+input('完整接口地址（HTTPS，含 /audio/transcriptions）','audioURL')+input('转写模型','audioModel')+'<label>语音密钥<input type="password" name="audioToken" autocomplete="off" placeholder="同地址留空保留；关闭云转写即删除"></label>'+check('audioConsent','允许发送会议录音分段，包括自动录制、导入及补转',c.audioConsent)+'<small>仍需单独安装 VAD 断句。仅上传有声分段，停顿后返回文字。全局听写与声纹保持本地。顶部测试连接只测试语言模型。</small></details><label>识别语言（Paraformer 固定中文）<select name="language">'+['auto','zh','en','ja','ko','yue'].map((key,i)=>option(key,['自动检测','普通话','英语','日语','韩语','粤语'][i],c.language)).join('')+'</select></label><div id="audioConfig"></div>'+check('diarize','启用多人分离 · Pyannote + CAM++',c.diarize)+check('agendaCapture','会中将时间明确的安排记入本机日历，不自动入会',c.agendaCapture)+check('reviewAudio','散会后自动在本机重转全部音轨，再生成纪要',c.reviewAudio)+'<label>会后复核模型<select id="reviewAsr" name="reviewAsr">'+option('','跟随本地会议模型',c.reviewAsr)+(c.reviewAsr?option(c.reviewAsr,c.reviewAsr,c.reviewAsr):'')+'</select></label>'+input('声纹匹配阈值（0.25–0.95）','threshold')+'<label>术语纠正 · 每行一组<textarea name="dictionary" placeholder="错误词=正确词">'+escapeText(c.dictionary)+'</textarea></label></article></section></form>'
 }
 let configTab='0'
@@ -372,6 +372,21 @@ async function extra(action,id){
   roomDraft='';await refresh()
  }
  if(action==='configTab')return switchConfig(id)
+ if(action==='useProject18'){
+  const f=$('config').elements
+  if(f.template.value.trim()&&!confirm('替换输入框里的模板？保存设置后才会生效。'))return
+  f.format.value='custom'
+  f.template.value='## 确认决策\n## 项目进度\n| 内容 | 负责人 | 完成率 | 引用 |\n## 行动项\n| 工作项 | 负责人 | 截止 | 状态 | 调整 | 依据 |\n## 历史参考\n| 会议 | 日期 | 发言人 | 原文 | 引用 |'
+  f.template.focus()
+  return
+ }
+ if(action==='preview18'){
+  const f=$('config').elements
+  const result=await json('template/preview',{format:f.format.value,template:f.template.value,recall:f.recall.checked})
+  popup('纪要预览','<p>模拟会议 · 星河上线评审　/　'+result.audit.headings.length+' 个章节 · '+result.audit.history+' 条历史参考</p><article id="officePreview" class="example18"></article><small>仅用于预览。关闭后可继续编辑，点击“保存设置”才会应用。</small>')
+  markdown('officePreview',result.body)
+  return
+ }
  if(action==='testConfig'||action==='saveConfig')return saveConfig(action==='testConfig')
  if(action==='saveNote')return saveNote()
  if(action==='newNote'||action==='openNote'||action==='reportNote'){

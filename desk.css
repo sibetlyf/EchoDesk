@@ -154,3 +154,6 @@ body dialog:has(#officePreview){width:min(940px,94vw);padding:22px 26px}
 #joinStatus[data-phase="pending"]:not(:empty)::before,#joinStatus[data-phase="gap"]:not(:empty)::before{background:var(--ac)}
 .dockWait17{color:#ceb3fa;white-space:nowrap;padding:0 6px}
 #joinStatus[data-phase="gap"]{background:var(--tint);color:var(--ac)}
+#officePreview.example18{max-height:min(66vh,650px)}
+#officePreview.example18 .mdEcho table{margin-bottom:15px}
+#officePreview.example18 .mdEcho h2{font-size:1.07em;margin:8px 0;color:var(--ac)}

@@ -137,3 +137,42 @@ class Follow(unittest.TestCase):
         self.assertIn('[105]',text)
         self.assertIn('[145]',text)
         self.assertEqual(len(a['quoted']),10)
+
+ def test_report_at_handoff(self):
+    card=self.proposal()
+    self.request('signals/'+str(card['id']),dict(op='applyTask'))
+    with app.db() as c:
+        old=minutes.assignments(c,'past')[0]
+        self.assertEqual((old['owner'],old['due']),('陈可','周五'))
+        current=minutes.assignments(c,'m')[0]
+        self.assertEqual((current['owner'],current['due']),('周宁','下周三'))
+        self.assertEqual(c.execute('select owner from items where id=?',(self.key,)).fetchone()[0],'周宁')
+ def test_progress_template_aliases_and_alignment(self):
+    a=self.add('星河测试报告目前进度百分之七十。',3)
+    b=self.add('星河测试报告进度达到90%。',6)
+    with app.db() as c:
+        cfg=dict(format='custom',template='## 项目进度\n工作项 | 经办人 | 完成率 | 完成时间 | 引用\n:--- | --- | ---: | --- | ---')
+        body,audit=minutes.assemble(c,'m',app.rows(c,"select * from lines where m='m'"),cfg,'',[])
+        self.assertIn('| :--- | --- | ---: | --- | --- |',body)
+        self.assertIn(f'陈可 | 70% | 周五 | [{a}]',body)
+        self.assertIn(f'陈可 | 90% | 周五 | [{b}]',body)
+        self.assertEqual(audit['quoted'],[a,b])
+        cfg['recall']=False
+        body,_=minutes.assemble(c,'m',app.rows(c,"select * from lines where m='m'"),cfg,'',[])
+        self.assertNotIn('周五',body)
+ def test_invalid_layout_at_configuration(self):
+    for table in ('| 任务 | | 负责人 |','任务 | 经办人\n---|---|---'):
+        with self.assertRaises(ValueError):minutes.headings(dict(format='custom',template='## 任务\n'+table))
+
+ def test_progress_before_and_after_transfer(self):
+    a=self.add('星河测试报告目前进度百分之七十。',3)
+    card=self.proposal()
+    self.request('signals/'+str(card['id']),dict(op='applyTask'))
+    b=self.add('星河测试报告进度达到90%。',30,'周宁')
+    self.add('预计完成率达到100%。',40)
+    self.add('参考之前的《星河验收方案》。',43)
+    with app.db() as c:
+        cfg=dict(format='custom',template="## 任务进度\n| 负责人 | 期限 | 完成率 | 依据 |")
+        body,audit=minutes.assemble(c,'m',app.rows(c,"select * from lines where m='m'"),cfg,f'[{b}]',[])
+        self.assertEqual(body.splitlines()[-2:],[f'| 陈可 | 周五 | 70% | [{a}] |',f'| 周宁 | 下周三 | 90% | [{b}] |'])
+        self.assertEqual(audit['quoted'],[a,b])

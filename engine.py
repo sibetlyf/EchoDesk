@@ -397,7 +397,7 @@ class Agent:
         history=[]
         if plan['recall']:
             for key in plan['history']:
-                ref=c.execute("""select l.id,l.text,m.title,m.created from lines l join meetings m on m.id=l.m
+                ref=c.execute("""select l.id,l.text,l.speaker,m.title,m.created from lines l join meetings m on m.id=l.m
                     where l.id=? and m.status='已整理'""",(key,)).fetchone()
                 if ref:history.append(ref)
         lines=c.execute('select * from lines where m=? order by start,id',(mid,)).fetchall()

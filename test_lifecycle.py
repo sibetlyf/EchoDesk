@@ -22,6 +22,18 @@ class Flow(unittest.TestCase):
  def test_permission(self):
   with patch.object(app.watch,'config',return_value=({},90)),self.assertRaises(ValueError):
    app.watch.set_rule({'key':'wemeet','mode':'auto','consent':False,'tracks':{'mic':1}})
+ def test_idle_follows_storage_commit(self):
+  from unittest.mock import Mock
+  cap=Mock()
+  cap.mid='finish';cap.readers=[];cap.errors=[];cap.cfg={'cloudAudio':True}
+  cap.stop.is_set.return_value=True
+  cap.work.empty.return_value=True
+  seen=[]
+  def commit(*args):seen.append(app.current is cap)
+  with patch.multiple(app,current=cap,status=commit,agent_enabled=False):
+   app.Capture.run(cap)
+   self.assertEqual(seen,[True])
+   self.assertIsNone(app.current)
  def test_realtime(self):
   sample=app.ROOT.parent/'meeting-ref/openasr/fixtures/zh_sample.wav'
   signal=app.mono(*app.sf.read(sample,dtype='float32'))

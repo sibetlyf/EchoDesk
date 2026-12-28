@@ -66,8 +66,23 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert all(not api('state')[key] for key in ('meetings','items','notes','signals','reports','shared'))
                 assert not api('calendar')['events']
                 assert not api('knowledge')['items']
+                go('settings')
+                click('[data-action=configTab][data-id="2"]')
+                p.locator('[name=template]').fill('')
+                action('useProject18')
+                p.locator('[name=recall]').check()
+                action('preview18')
+                p.locator('#officePreview table').first.wait_for()
+                preview=p.locator('#officePreview').inner_text()
+                assert '70%' in preview and '历史参考' in preview and '30 位用户' in preview,preview
+                assert p.locator('#officePreview table').first.locator('tbody tr').count()==1
+                snap('template18')
+                action('close')
+                assert not api('state')['meetings'] and not api('state')['notes']
+                go('hub')
+                print('PREVIEW PASS progress, historical reference, no writes',flush=True)
                 print('TOUR PASS skip, reload, replay, steps, no writes',flush=True)
-                api('settings/save',dict(provider='rules',format='custom',template='## 行动项\n| 任务 | 负责人 | 截止 | 进度 | 调整 | 依据 |'))
+                api('settings/save',dict(provider='rules',format='custom',template='## 行动项\n| 任务 | 负责人 | 截止 | 进度 | 调整 | 依据 |\n## 项目进度\n负责人 | 完成率 | 依据\n--- | ---: | ---\n## 历史参考\n| 会议 | 原文 | 依据 |'))
                 def meeting(title,text):
                     go('hub');action('new')
                     p.locator('#mode').select_option('text')
@@ -93,6 +108,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 snap('handoff14')
                 action('applyTask14')
                 wait(lambda:'周宁 | 下周三 | 70%' in report())
+                assert '陈可 | 70%' in report() and '上周例会' in report(),report()
                 assert next(n['body'] for n in api('state')['notes'] if n['meeting']==mid)=='我自己的修改'
                 prior=next(r for r in api('state')['reports'] if r['mid']==prev)
                 assert '陈可 | 周五' in prior['body']

@@ -495,14 +495,17 @@ class Capture:
                 if reader.ident:
                     reader.join()
             with guard:
-                self.close()
-                current = None
-                if not self.errors and agent_enabled:
-                    try:
-                        if second_pass.start(self.mid,manual=False):return
-                    except Exception:
-                        with db() as c:briefcase.event(c,self.mid,'复核未启动','已保留实时稿')
-                status(self.mid,"已中断" if self.errors else "已整理"," ".join(self.errors))
+                try:
+                    self.close()
+                    if not self.errors and agent_enabled:
+                        try:
+                            if second_pass.start(self.mid,manual=False):return
+                        except Exception:
+                            with db() as c:briefcase.event(c,self.mid,'复核未启动','已保留实时稿')
+                    status(self.mid,"已中断" if self.errors else "已整理"," ".join(self.errors))
+                finally:
+                    # Publish idle only after the final state or review handoff commits.
+                    if current is self:current = None
 
 
 @app.before_request
@@ -669,6 +672,16 @@ ITEMS = """select i.*,l.m,l.start,l.track,m.title,
                 order by source.rowid desc,src.start desc,src.id desc,sc.id desc limit 1) progress from items i
            join lines l on i.line=l.id join meetings m on m.id=l.m """
 
+
+@app.post('/api/template/preview')
+def template_preview():
+    d=request.json
+    layout=d.get('format')
+    template=d.get('template','')
+    if layout not in ('standard','actions','project','custom') or not isinstance(template,str) or len(template)>1800:
+        raise ValueError('请核对纪要格式和模板长度')
+    cfg=dict(format=layout,template=template,recall=d.get('recall') is True)
+    return jsonify(tour.sample(init,add_line,cfg))
 
 @app.route('/api/tour',methods=['GET','POST'])
 def first_tour():

@@ -3,20 +3,47 @@ import re
 from analysis_engine import terms
 
 def recall(c,mid,lines):
+    """Use explicit history cues throughout the meeting, plus a recent context window."""
+    from reply_context import topics
     title=c.execute("select title from meetings where id=?",(mid,)).fetchone()[0]
     def keywords(s):
         return terms(re.sub('产品周会|即时会议|上次|本周|周五|今天|我们|负责|决定|需要|跟进|安排|提交|计划',' ',s))
-    tokens=keywords(title+' '+' '.join(x['text'][:200] for x in lines[-60:]))
-    ranked=[]
-    for row in c.execute("""select m.id mid,m.title,m.created,l.id,l.text,l.speaker from lines l
+    named={}
+    for line in lines:
+        text=line['text']
+        for label in re.findall(r'《([^《》\n]{3,60})》',text):
+            named[label.strip()]=3
+        if re.search('上次|上回|之前|前次|上周|延续|历史|回顾|上期',text):
+            for subject in topics(text):
+                if 4<=len(subject)<=40:named.setdefault(subject,2)
+    for subject in topics(title):
+        if len(subject)>=4:named.setdefault(subject,1)
+    names=[s for s in sorted(named,key=named.get,reverse=True) if len(s)>=3][:24]
+    tokens=keywords(title+' '+' '.join(names)+' '+' '.join(x['text'][:200] for x in lines[-60:]))
+    candidates={}
+    select="""select m.id mid,m.title,m.created,l.id,l.text,l.speaker from lines l
         join meetings m on l.m=m.id join meetings active on active.id=?
-        where m.id<>active.id and m.status='已整理' and m.rowid<active.rowid
-        order by m.rowid desc,l.start desc limit 1500""",(mid,)):
+        where m.status='已整理' and m.rowid<active.rowid """
+    order=' order by m.rowid desc,l.start desc,l.id desc '
+    def collect(query,args):
+        for row in c.execute(query,args):candidates[row['id']]=dict(row)
+    collect(select+order+'limit 1500',(mid,))
+    if names:
+        # Only bound quoted phrases enter the MATCH expression.
+        expr=' OR '.join('"'+s.replace('"','""')+'"' for s in names)
+        collect(select+'and l.id in (select rowid from reply_search where reply_search match ?)'+order+'limit 160',(mid,expr))
+        for label in names[:8]:
+            if named[label]==3:
+                collect(select+'and m.title=?'+order+'limit 4',(mid,label))
+    ranked=[]
+    for row in candidates.values():
         match=keywords(row['text']+' '+row['title']) & tokens
         same=title==row['title'] and len(title)>3 and title not in ('即时会议','线下会议')
-        if same or len(match)>=3:
-            ranked.append((len(match)+4*same,dict(row)))
+        direct=max((named[s] for s in names if s.casefold() in row['text'].casefold() or s==row['title']),default=0)
+        if same or len(match)>=3 or direct>=2:
+            ranked.append((len(match)+4*same+10*direct,row))
     return [r for _,r in sorted(ranked,key=lambda pair:-pair[0])[:3]]
+
 
 def assignments(c,mid,recall=True):
     """One row per task mentioned here. Retain only source IDs in this meeting."""
@@ -39,6 +66,18 @@ def assignments(c,mid,recall=True):
         else:
             old=' · '.join(x for x in (r['old_owner'],r['old_due']) if x)
             item['change']=(old or '未指定')+' → '+r['mentioned']
+    # A later confirmed handoff updates the live task, but must not rewrite
+    # the owner, due date or wording when a previous report is regenerated.
+    if rows:
+        restored=set()
+        for change in c.execute('''select sc.target,t.old_text,t.old_owner,t.old_due,t.old_state
+            from task_changes t join signal_cards sc on sc.id=t.card
+            join meetings later on later.id=sc.mid join meetings here on here.id=?
+            where t.applied=1 and later.rowid>here.rowid order by later.rowid,sc.id''',(mid,)):
+            key=change['target']
+            if key in rows and key not in restored:
+                rows[key].update({k:change['old_'+k] for k in ('text','owner','due','state')})
+                restored.add(key)
     return list(rows.values())
 
 def citations(item):
@@ -80,12 +119,34 @@ def checked(draft,lines,template):
 
 LAYOUTS={'standard':['会议要点','确认决策','行动项','风险与未决'],
          'actions':['行动项','待确认信息'],'project':['项目进度','关键决策','阻塞与风险','下一步']}
+def template_sections(template):
+    chunks=re.split(r'^[ \t]*#{1,4}[ \t]+([^\n#]{1,80})$',template,flags=re.M)
+    return [(k.strip(),v) for k,v in zip(chunks[1::2],chunks[2::2])]
+
+def table_layout(spec):
+    """Read both Markdown table syntaxes, keeping column order and alignment."""
+    from office import split_cells
+    lines=spec.splitlines()
+    for pos,line in enumerate(lines):
+        text=line.strip()
+        if '|' not in text:continue
+        div=split_cells(lines[pos+1]) if pos+1<len(lines) else []
+        aligned=bool(div) and all(re.fullmatch(':?-+:?',v) for v in div)
+        if not aligned and not (text.startswith('|') and text.endswith('|')):continue
+        fields=split_cells(text)
+        if len(fields)>12 or not all(fields) or not fields:raise ValueError('请核对模板表头，最多 12 列且不能有空列')
+        if aligned and len(div)!=len(fields):raise ValueError('模板表头和分隔行列数不一致')
+        return fields,div if aligned else ['---']*len(fields)
+    return None
+
+
 def headings(cfg):
-    template=cfg.get('template','')
-    custom=[x.strip() for x in re.findall(r'^\s*#{1,4}\s+([^\n#]{1,80})$',template,re.M)]
+    sections=template_sections(cfg.get('template',''))
+    custom=[k for k,_ in sections]
     if cfg['format']=='custom':
         if not custom:raise ValueError('自定义模板请每行写一个 ## 章节标题')
         if len(custom)>16 or len(set(custom))!=len(custom):raise ValueError('模板最多 16 个章节，请检查重复标题')
+        for _,spec in sections:table_layout(spec)
         return custom
     return LAYOUTS[cfg['format']]
 
@@ -93,6 +154,7 @@ def assemble(c,mid,lines,cfg,draft,history):
     """AI can prioritize sources. Render final claims from retained quotes or structured fields."""
     from analysis_engine import terms
     titles=headings(cfg)
+    if not cfg.get('recall',True):history=[]
     tasks=list(c.execute("""select i.*,l.id ref from items i join lines l on i.line=l.id where l.m=? and i.state!='已忽略'
         order by l.start,l.id""",(mid,)))
     actions=assignments(c,mid,cfg.get('recall',True))
@@ -102,34 +164,52 @@ def assemble(c,mid,lines,cfg,draft,history):
     selected=set()
     sections={}
     if cfg['format']=='custom':
-        chunks=re.split(r'^[ \t]*#{1,4}[ \t]+([^\n#]{1,80})$',cfg.get('template',''),flags=re.M)
-        sections={k.strip():v for k,v in zip(chunks[1::2],chunks[2::2])}
+        sections=dict(template_sections(cfg.get('template','')))
+    from radar import progress
+    changes={}
+    for change in c.execute("""select sc.target,l.start,l.id,t.old_owner,t.old_due,t.old_state
+            from signal_cards sc join task_changes t on sc.id=t.card join lines l on l.id=sc.line
+            where sc.mid=? and t.applied=1 order by l.start,l.id""",(mid,)):
+        changes.setdefault(change['target'],[]).append(change)
+    attributed={}
+    for action in actions:
+        for ref in action['refs']:
+            attributed.setdefault(ref,[]).append(action)
     def plain(text):
         return ' '.join((text or '').splitlines())
     def cells(values):
         return '| '+' | '.join(plain(v or '待确认').replace('|',r'\|') for v in values)+' |'
-    def render(title,refs):
+    def render(title,refs,task_section=False):
         spec=sections.get(title,'')
-        header=re.search(r'^\s*\|([^\n]+)\|\s*$',spec,re.M)
-        if not header and '表格' not in spec:return None
-        assignments=bool(re.search('任务|行动|待办|下一步|计划|分工|跟进',title))
-        fields=[v.strip() for v in header[1].split('|')] if header else (['事项','负责人','期限','状态','原文'] if assignments else ['原文','发言人','内容'])
-        if not fields or len(fields)>12 or not all(fields):raise ValueError("请核对模板表头，最多 12 列")
-        lines=[cells(fields),cells(['---']*len(fields))]
-        entries=actions if assignments else [dict(ref=i,text=ids[i]['text'],owner='',due='',state='') for i in refs]
+        layout=table_layout(spec)
+        if not layout and '表格' not in spec:return None
+        default=['事项','负责人','期限','状态','原文'] if task_section else ['原文','发言人','内容']
+        fields,divider=layout or (default,['---']*len(default))
+        lines=[cells(fields),cells(divider)]
+        entries=actions if task_section else []
+        for ref in refs:
+            linked=attributed.get(ref,[])
+            item=dict(linked[0]) if len(linked)==1 else dict(owner='',due='',state='')
+            item.update(ref=ref,text=ids[ref]['text'],progress=progress(ids[ref]['text']))
+            # Attribute each progress statement as of its own timeline position.
+            for change in changes.get(item.get('id'),[]):
+                if (ids[ref]['start'],ref)<(change['start'],change['id']):
+                    item.update(owner=change['old_owner'],due=change['old_due'],state=change['old_state'],change='')
+                    break
+            entries.append(item)
         for item in entries:
             i=item['ref'];selected.add(i)
             row=[]
             for label in fields:
-                if re.search('负责人|责任人|执行人|指派',label):value=item['owner']
-                elif re.search('截止|期限|交付日|到期',label):value=item['due']
-                elif re.search('进度|进展|百分比',label):value=item.get('progress','')
+                if re.search('负责人|责任人|执行人|指派|经办人|跟进人|认领人|负责方|(?i:owner|assignee)',label):value=item['owner']
+                elif re.search('截止|期限|交付日|到期|完成时间|计划完成日|(?i:deadline|due date)',label):value=item['due']
+                elif re.search('进度|进展|百分比|完成率|(?i:progress)',label):value=item.get('progress','')
                 elif re.search('调整|变更|移交',label):value=item.get('change','')
-                elif '状态' in label:value=item['state']
-                elif re.search('引用|依据|原文|来源|编号',label):value=citations(item) if assignments else '['+str(i)+']'
+                elif '状态' in label or label.lower()=='status':value=item['state']
+                elif re.search('引用|依据|原文|来源|编号',label):value=citations(item) if task_section else '['+str(i)+']'
                 elif re.search('发言人|说话人',label):value=ids[i]['speaker']
                 elif re.search('时间戳|时刻',label):value=str(ids[i]['start']//16000)+' 秒'
-                elif re.search('内容|事项|决议|行动|任务|风险|说明|摘要|结论|要点|问题|描述|待办',label):value=item['text']
+                elif re.search('内容|事项|决议|行动|任务|风险|说明|摘要|结论|要点|问题|描述|待办|工作项|交付物|(?i:task|summary)',label):value=item['text']
                 else:value=''
                 row.append(value)
             lines.append(cells(row))
@@ -137,16 +217,41 @@ def assemble(c,mid,lines,cfg,draft,history):
     def quote(i):
         l=ids[i];selected.add(i)
         return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(l['text'])}"
+    def history_block(title):
+        if not history:return '未找到相关历史。'
+        spec=sections.get(title,'')
+        layout=table_layout(spec)
+        if not layout and '表格' not in spec:return references(history)
+        fields,divider=layout or (['会议','日期','发言人','内容','引用'],['---']*5)
+        output=[cells(fields),cells(divider)]
+        for ref in history:
+            values=[]
+            for field in fields:
+                if re.search('引用|编号|依据|来源',field):value=f"[历史 {ref['id']}]"
+                elif re.search('日期|时间',field):value=ref['created'][:10]
+                elif re.search('发言人|说话人',field):value=ref['speaker']
+                elif re.search('内容|原文|摘要|要点|结论',field):value=ref['text']
+                elif re.search('会议|标题|主题',field):value=ref['title']
+                else:value=''
+                values.append(value)
+            output.append(cells(values))
+        return '\n'.join(output)
     def block(title):
+        if re.search(r'历史|上次|前次',title):return history_block(title)
         if re.search(r'未决|风险|阻塞|问题|冲突|待确认|疑问',title):kind='风险与未决'
         elif re.search(r'决策|决定|决议|结论|共识',title):kind='决议'
+        elif re.search(r'进度|进展|里程碑',title):
+            matches=[]
+            for i in ordered:
+                text=re.sub(r'《[^》]*》','',ids[i]['text'])
+                if progress(text) or (not re.search(r'预计|计划|目标|如果|是否|[？?]',text) and
+                    re.search(r'正在推进|进展顺利|进度落后|已交|延期了|已延期|已启动|已上线|已暂停|已发|通过验收|验收通过|已验收|尚未完成|未完成',text)):
+                    matches.append(i)
+            matches.sort(key=lambda i:(ids[i]['start'],i))
+            return render(title,matches) or '\n'.join(quote(i) for i in matches) or '未提及明确进度。'
         elif re.search(r'任务|行动|待办|下一步|计划|分工|跟进',title):
             selected.update(i for r in actions for i in r['refs'] if i in ids)
-            return render(title,[]) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。'
-        elif re.search(r'进度|进展|里程碑',title):
-            matches=[i for i in ordered if re.search(r'完成|推进|进展|进度|已交|延期|启动|上线|暂停|已发|%|验收',ids[i]['text'])]
-            return render(title,matches) or '\n'.join(quote(i) for i in matches) or '未提及明确进度。'
-        elif re.search(r'历史|上次|前次',title):return references(history) or '未找到相关历史。'
+            return render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。'
         else:
             # Round-robin across the call prevents the first chunk from using
             # every slot. Model-selected evidence still leads within each window.

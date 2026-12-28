@@ -1,6 +1,6 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.7.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.8.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
 回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
 
@@ -10,12 +10,20 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从 1.6.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.7.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
+| 首次安装或从 1.7.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.8.0-x64.exe`。更新前请完成会议整理并退出托盘。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 模型，先装 speech 和 people。到“音频与声纹”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
 | 启用 AI | 设置 → 模型，导入并选用 Qwen，或配置自己的模型接口。启用远程模型将向该服务发送相关内容。 |
 | 会后追踪 | 工作台 → 任务轨迹。根据发言原文核对负责人、截止日和进度。 |
+
+## 自定义纪要和跨会议跟进
+
+打开“设置 → 自动化与快捷键”，选择“填入项目跟进模板”，再点“用示例会议预览”。示例在独立内存库中运行，关闭预览后可以调整列名和顺序。保存设置后，实际会议使用同一套表格生成逻辑。
+
+![模拟会议中的项目进度、行动项和历史依据](docs/template18.png)
+
+同一任务在交接前由陈可汇报 70%，交接后由周宁汇报 90%。项目进度表按发言时间分别显示两条记录，行动项表保留最新的确认结果。历史资料单列，避免混入本场决议。详见[操作手册](UserGuide.md)。
 
 ## 从预约接续到会中
 
@@ -65,11 +73,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.7.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.8.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.7.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.8.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -101,11 +109,15 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.7.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.8.0-x64.exe。
 
 ## 生成本机 Release
 
-打包后运行安装器的 `--verify-install` 模式。完成上述测试并在 TESTS.md 写入本次安装包的真实散列后，运行 `.venv/Scripts/python.exe -X utf8 packaging/release.py`。该脚本校验解包目录和五个选装包，比对安装包内外的手册与发布说明，检查交付用 Markdown 相对链接，再生成版本化 ZIP 与校验文件。ZIP 内含安装程序和文档。模型、宣传片和仓库源码分开保留。提交版本并创建对应本地标签后，运行 `.venv/Scripts/python.exe -X utf8 packaging/source_release.py` 导出源码和可离线克隆的仓库包。脚本会在临时目录克隆并校验提交历史。
+打包后运行安装器的 `--verify-install` 模式。完成上述测试并在 TESTS.md 写入本次安装包的真实散列后，运行 `./packaging/finish.ps1`。该脚本校验解包目录和五个选装包，比对安装包内外的手册与发布说明，检查交付用 Markdown 相对链接，再生成版本化 ZIP 与校验文件。ZIP 内含安装程序和文档。模型、宣传片和仓库源码分开保留。提交版本并创建对应本地标签后，运行 `.venv/Scripts/python.exe -X utf8 packaging/source_release.py` 导出源码和可离线克隆的仓库包。脚本会在临时目录克隆并校验提交历史。
+
+### 交付后清理
+
+发布收尾命令默认在交付包验证成功后清理旧验证目录、Python 字节码和 PyInstaller 中间文件。加 `-KeepCache` 可保留缓存。单独检查时执行 `./packaging/clean_verified.ps1 -WhatIf` 查看可清理内容，再运行 `./packaging/clean_verified.ps1`。脚本核对 ZIP 和旧解包目录的文件散列，跳过当前副本、已修改目录和使用中的程序。保留所有安装包、模型和用户资料。
 
 ## 扩展模块与测试
 
@@ -119,7 +131,7 @@ node docs/guide.mjs
 
 tests/office_ui.py 用生成的三张工作表验证隐藏表处理、目录查找、私人保存和 Excel 下载。tests/office_native.py 仅打开测试生成的文件，遇到已有 Office 实例时跳过对应应用。
 
-tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.6.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
+tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.7.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
 
 长会议性能使用 tests/scale.py 复现。同步接口首次返回全量状态，此后携带同一会议的 cursor 作为 since 按变更拉取。passages.py 使用 SQLite FTS5 trigram 索引已共享的笔记，首次启动自动建索引。当前打包环境 SQLite 3.45.3 在长笔记替换时使用 FTS5 secure-delete 会导致索引完整性检查失败，所以索引使用标准删除标记，数据库保留 PRAGMA secure_delete=ON。取消共享会立即使笔记不可检索，不承诺抹除磁盘、WAL 或备份中的残留数据。
 

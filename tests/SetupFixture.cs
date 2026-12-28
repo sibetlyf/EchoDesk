@@ -28,7 +28,7 @@ class SetupFixture {
   if(cmd!="remove")Set("Archive",args.Length>2?args[2]:pkg);
   try{
    switch(cmd){
-    case "register":Invoke("Register","1.6.0");Invoke("Shortcut",true);break;
+    case "register":Invoke("Register","1.7.0");Invoke("Shortcut",true);break;
     case "install":Console.WriteLine(Invoke("Install",new object[]{null}));break;
     case "recover":Console.WriteLine(Invoke("Recover"));break;
     case "remove":Console.WriteLine(Invoke("Remove"));break;

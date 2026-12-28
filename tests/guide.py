@@ -10,7 +10,7 @@ def verify(p,suffix):
     p.locator('#ch1').wait_for()
     assert p.locator('section').count()==11
     assert p.locator('nav a').count()==11
-    assert p.locator('img').count()==6
+    assert p.locator('img').count()==7
     for pic in p.locator('img').all():
         pic.scroll_into_view_if_needed()
         pic.evaluate('el=>el.decode()')
@@ -35,7 +35,7 @@ def verify(p,suffix):
     assert p.url.endswith('#ch5')
     assert p.locator('pre').count()==2
     assert not errors,errors
-    print('PASS',suffix,'11 chapters, 6 images, search, 390/1024/1440, Esc, theme, anchors')
+    print('PASS',suffix,'11 chapters, 7 images, search, 390/1024/1440, Esc, theme, anchors')
 with sync_playwright() as pw:
     b=pw.chromium.launch(channel='msedge',headless=True)
     p=b.new_page(viewport={'width':1440,'height':900})

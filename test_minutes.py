@@ -33,3 +33,27 @@ class Minutes(unittest.TestCase):
     watcher.apply('wemeet','腾讯会议','auto','live',i,90,{})
    self.assertEqual(controls,['start'])
    self.assertEqual(watcher.lives['wemeet'].phase,'blocked')
+
+ def test_long_range_named_history(self):
+  with tempfile.TemporaryDirectory() as f,patch.multiple(app,DB=Path(f)/'case.db',DATA=Path(f)):
+   app.init()
+   with app.db() as c:
+    for mid,title in [('a','立项复盘'),('b','周例会'),('c','本次例会'),('d','后来的会议')]:
+     c.execute("insert into meetings(id,title,status) values(?,?,'已整理')",(mid,title))
+    def write(mid,start,text):
+     return c.execute("insert into lines(m,start,stop,track,speaker,text) values(?,?,?,'text','方圆',?)",(mid,start,start+1,text)).lastrowid
+    key=write('a',0,'星河交付方案由采购 | 研发共同签字。')
+    for i in range(1600):write('b',i,'核对考勤记录。')
+    write('c',0,'回顾上次的《星河交付方案》。')
+    for i in range(100):write('c',i+1,'今天先看排班。')
+    write('d',0,'星河交付方案不再实施。')
+    lines=c.execute("select * from lines where m='c' order by start").fetchall()
+    history=minutes.recall(c,'c',lines)
+    self.assertEqual([r['id'] for r in history],[key])
+    cfg={'format':'custom','template':'## 历史决策\n| 会议名称 | 发言人 | 原文 | 依据 |'}
+    body,audit=minutes.assemble(c,'c',lines,cfg,'',history)
+    self.assertIn(f'| 立项复盘 | 方圆 | 星河交付方案由采购 \\| 研发共同签字。 | [历史 {key}] |',body)
+    self.assertNotIn('不再实施',body)
+    self.assertEqual(audit['history'],1)
+    c.execute("update lines set text='重新核实' where id=?",(key,))
+    self.assertEqual(minutes.recall(c,'c',lines),[])
