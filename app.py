@@ -511,6 +511,8 @@ def protect(response):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'"
     )
+    if request.path=="/guide.html":
+        response.headers["Content-Security-Policy"]+="; img-src data:"
     return response
 
 
@@ -531,6 +533,8 @@ def home():
 @app.get("/<name>")
 def asset(name):
     if name not in (
+        "guide.html",
+        "guide.js",
         "workspace.js",
         "workspace.css",
         "main.js",
@@ -540,6 +544,8 @@ def asset(name):
         "desk.css",
     ):
         abort(404)
+    if name=="guide.js" and (ROOT/"docs/guide.js").is_file():return send_file(ROOT/"docs/guide.js")
+    if name=="guide.html" and (ROOT/"build/guide.html").is_file():return send_file(ROOT/"build/guide.html")
     return send_file(ROOT / name)
 
 

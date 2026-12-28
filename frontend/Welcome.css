@@ -15,3 +15,4 @@
 @container(max-width:730px){.tourContent{grid-template-columns:1fr;gap:14px}.tourCopy h2{margin-top:7px}.tourCopy p{max-width:none;margin-bottom:9px}.tourFrame{padding:13px}.tourPick{white-space:normal;flex-wrap:wrap}}
 @media(prefers-reduced-motion:no-preference){.tourFrame,.tourLine{animation:tourIn14 .32s ease-out both}.tourWave i{animation:sampleWave14 1.5s ease-in-out 4 alternate}}
 @keyframes tourIn14{from{opacity:.2;transform:translateY(6px)}}@keyframes sampleWave14{from{transform:scaleY(.38);opacity:.55}to{transform:scaleY(1.05);opacity:1}}
+.replay14 a,.tourTop a{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;font-size:.95em;color:var(--sub);text-decoration:none}.replay14 a:hover,.tourTop a:hover{color:var(--ac);text-decoration:underline}

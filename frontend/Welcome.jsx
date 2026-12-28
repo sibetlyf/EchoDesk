@@ -29,12 +29,12 @@ export default function Welcome({initial,hasModel,Markdown}){
    if(action)document.querySelector('[data-action="'+action+'"]')?.click()
   }catch{failed('未能保存体验状态，请重试')}
  }
- if(!open)return <div className="replay14"><button onClick={()=>toggle(true)}><Play/>新手体验</button></div>
+ if(!open)return <div className="replay14"><a href="/guide.html" target="_blank" rel="noopener"><FileText size={15}/>操作手册</a><button onClick={()=>toggle(true)}><Play/>新手体验</button></div>
  const [,title,info,next]=chapters[stage]
  const cards=d?.cards||[],task=cards.find(r=>r.kind==='任务进度'),event=cards.find(r=>r.kind==='日程'),doc=cards.find(r=>r.kind==='资料')
  const detail=cards.find(x=>x.kind===picked)
  return <section className="tour14" aria-label="新手体验">
-  <div className="tourTop"><span><AudioLines/>新手体验</span><small>示例数据 · 不录音，不写入工作区</small><button className="link" onClick={()=>close()}>{initial?'跳过引导':'退出体验'}</button></div>
+  <div className="tourTop"><span><AudioLines/>新手体验</span><small>示例数据 · 不录音，不写入工作区</small><a href="/guide.html" target="_blank" rel="noopener">操作手册</a><button className="link" onClick={()=>close()}>{initial?'跳过引导':'退出体验'}</button></div>
   <div className="tourContent">
    <div className="tourCopy">
     <div className="tourSteps">{chapters.map(([name],i)=><button key={name} aria-label={name} aria-current={stage===i?'step':undefined} onClick={()=>show(i)}><i/>{name}</button>)}</div>

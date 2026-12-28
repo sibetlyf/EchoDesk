@@ -202,7 +202,7 @@ def start_model():
         raise ValueError("内置推理服务启动超时")
 
 
-def chat(cfg, instruction, prompt, limit=500):
+def chat(cfg, instruction, prompt, limit=500, *, structure=None):
     if cfg["provider"] == "rules":
         return ""
     if cfg["provider"] == "bundled" or (
@@ -223,6 +223,9 @@ def chat(cfg, instruction, prompt, limit=500):
         data.update(temperature=0.1, max_tokens=limit)
     else:
         data["options"] = dict(num_ctx=6144, temperature=0.1, num_predict=limit)
+        if structure:
+            data["format"]=structure
+            data["options"].update(temperature=0,seed=7)
     try:
         r = requests.post(
             root + ("/chat/completions" if remote else "/api/chat"),

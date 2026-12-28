@@ -6,13 +6,13 @@ from contextlib import closing
 root=Path(__file__).resolve().parents[1]
 
 @contextmanager
-def run(binary,data):
+def run(binary,data,models=None):
     with socket.socket() as socket_:
         socket_.bind(('127.0.0.1',0))
         port=socket_.getsockname()[1]
     base='http://127.0.0.1:'+str(port)
     proc=subprocess.Popen([str(Path(binary).resolve()),'--headless'],cwd=root,env=dict(os.environ,
-        MEETING_PORT=str(port),MEETING_DATA=data,ECHO_MODEL_DIR=str(Path(data)/'empty')),
+        MEETING_PORT=str(port),MEETING_DATA=data,ECHO_MODEL_DIR=str(models or Path(data)/'empty')),
         creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         for _ in range(120):
@@ -27,13 +27,15 @@ def run(binary,data):
                     headers={'X-Session':token},timeout=12)
             assert r.ok,r.text[:200]
             return r.json()
+        api.base=base
         yield api
     finally:
         proc.terminate()
         proc.wait(timeout=12)
         time.sleep(.5)
 
-with tempfile.TemporaryDirectory() as folder:
+if __name__=='__main__':
+  with tempfile.TemporaryDirectory() as folder:
     old,new=sys.argv[1:3]
     q='北斗增压阀'
     body='长笔记正文\n'*2500+q+'的验收标准是气压稳定。'

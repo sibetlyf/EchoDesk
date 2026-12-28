@@ -130,10 +130,9 @@ async function make(goal,offset=0,keyword=''){
   if(name==='error')return tip(context.message)
   if(name==='filter')return make('',0,String(context.query||'').trim())
   if(name==='collect'){
-   const fields=d.packets[1].updateComponents.components.filter(n=>n.value?.['@path']?.startsWith('/fields/'))
-   const body=fields.map(n=>(n.label||'评分')+' · '+(context.values?.[n.value['@path'].split('/').pop()]??'未填写')).join('\n')
-   await api.json('notes',{title:'智能画布 · '+($('intent').value||'复核'),body,meeting:mid})
-   return '已保存至私人笔记'
+   const out=await api.json('canvas/apply',{surface:d.surface,intent:'collect',values:context.values})
+   tip(out.message)
+   return out.message
   }
   if(!Number.isInteger(context.line))return
   if(name==='trail'||name==='linked'){
@@ -150,7 +149,7 @@ async function make(goal,offset=0,keyword=''){
   return $('canvasHint')?.textContent
  })
  $('pager').innerHTML=(offset?b('上一页','pageCanvas',Math.max(0,offset-32),'link'):'')+(offset+d.limit<d.count?b('下一页','pageCanvas',offset+d.limit,'soft'):'')
- tip(d.source+' · '+d.shown+' 条入图 · 匹配 '+d.count+' 条 · 第 '+(1+Math.floor(offset/32))+' 页')
+ tip(d.source+' · '+d.shown+' 条入图 · 匹配 '+d.count+' 条 · 第 '+(1+Math.floor(offset/32))+' 页'+(d.added?' · 新增 '+d.added+' 条发言，可重新生成':''))
  }catch(e){if(run===requestId)tip(e.message)}
 }
 export async function extras(a,id,el){

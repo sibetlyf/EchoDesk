@@ -9,7 +9,7 @@ class Planning(BaseHTTPRequestHandler):
         data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if '设计交互会议界面' in data['messages'][0]['content']:
             row=json.loads(data['messages'][-1]['content'])['lines'][0][0]
-            reply=json.dumps(dict(type='Column',children=[dict(type='Text',title='发版核对'),row,dict(type='Divider'),dict(type='TextField',title='下一步'),dict(type='CheckBox',title='已审核'),dict(type='Slider',title='进度')]),ensure_ascii=False)
+            reply=json.dumps(dict(type='Column',children=[dict(type='Text',title='发版核对'),row,dict(type='Divider'),dict(type='TextField',title='下一步'),dict(type='CheckBox',title='已审核'),dict(type='Slider',title='进度'),dict(type='DateTimeInput',title='复核日期'),dict(type='ChoicePicker',title='发布意见',options=['待补充','同意发布'])]),ensure_ascii=False)
         else:reply='[1]'
         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers()
         self.wfile.write(json.dumps(dict(choices=[dict(message=dict(content=reply))])).encode())
@@ -50,11 +50,17 @@ try:
             z.locator('input').nth(1).fill('核对部署')
             z.locator('input[type=checkbox]').first.check()
             z.locator('input[type=range]').press('ArrowRight')
+            z.locator('input[type=date]').fill('2027-03-15')
+            z.locator('input[type=radio]').last.check()
             p.screenshot(path='test-output/form12.png')
             z.get_by_text('将填写结果保存到私人笔记',exact=True).click()
             note=wait(lambda:next((n for n in api('state')['notes'] if '核对部署' in n['body']),None))
             print(note['body'][:140],flush=True)
-            assert 'true' in note['body']
+            assert all(v in note['body'] for v in ('已审核 · 是','复核日期 · 2027-03-15','发布意见 · 同意发布'))
+            z.locator('input').nth(1).fill('复查剩余部署')
+            z.get_by_text('将填写结果保存到私人笔记',exact=True).click()
+            note2=wait(lambda:next((n for n in api('state')['notes'] if '复查剩余部署' in n['body']),None))
+            assert note2['id']==note['id'] and note2['version']==2
             print('A2UI FORM PASS')
             b.close()
     finally:proc.terminate();proc.wait(timeout=6)

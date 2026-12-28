@@ -1,8 +1,38 @@
 # 回声 EchoDesk
 
+**Windows x64 · 1.4.1 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+
+回声把会议里的发言、文档和后续安排放在同一个工作台。你可以在会中定位旧文档，听完一句话就核对新的日程和待办，散会后用完整录音复核发言人，再把有原文依据的进度带入下一场会议。
+
+![首次体验，使用独立的模拟数据](docs/welcome14.png)
+
+## 从这里开始
+
+| 你要做的事 | 在哪里操作 |
+| --- | --- |
+| 首次安装或从 1.4.0 更新 | 运行交付目录中的 `EchoDesk-Setup-1.4.1-x64.exe`。更新前请完成会议整理并退出托盘。 |
+| 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
+| 本地记录多人会议 | 设置 → 模型，先装 speech 和 people。到“音频与声纹”核对两个音轨、多人分离和会后复核。 |
+| 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
+| 启用 AI | 设置 → 模型，导入并选用 Qwen，或配置自己的模型接口。启用远程模型将向该服务发送相关内容。 |
+| 会后追踪 | 工作台 → 任务轨迹。根据发言原文核对负责人、截止日和进度。 |
+
+## 这个版本解决了什么
+
+- 安装程序可以更新或修复旧版本，先校验文件再切换目录。异常中断后重开安装包尝试恢复。
+- 首页直接提供可检索的操作手册。交付目录中的 `UserGuide.html` 含内嵌截图，断网也可独立打开。
+- 本地 Qwen 可根据会议内容生成分组、页签和可填写的核对清单。会中追加发言不会让已显示的原话失去收藏和笔记功能。重复保存同一张表单会更新原笔记。
+- 附带 [40 秒宣传片制作说明](promo/README.md)。成片和离线模型在程序之外单独交付。
+
+## 使用边界
+
+测试稿未签名。语音识别和声纹存在误判，录制和登记需征得相应人员同意。本人拟声仅面向已授权样本。语音代答须事先试听并逐字批准，限本场一次。真实多人会议、第三方账号入会、云端付费服务与实际对端收听未纳入本轮验证。Office 以内容转换为主，A2UI 仅渲染接入的组件。
+
+## 技术结构
+
 Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，应用窗口由 Edge 应用模式承载，托盘和本机服务由 Python 进程持有。默认仅在 127.0.0.1:18763 监听，浏览器接口校验 Host、Origin 及会话令牌。
 
-- [使用与安装](UserGuide.md) · [验收记录](TESTS.md) · [来源与许可](THIRD_PARTY.md)
+- [模型规划](canvas_plan.py) 约束内置小模型的 JSON 输出。画布表单校验原话、字段类型与笔记版本，并在单一事务内保存。
 - [工作台](frontend/Desk.jsx) 管理混排、响应式网格、拖拽、尺寸、撤销与折叠。用户布局保存在 Edge 专属配置中。
 - [生命周期](callwatch.py) 使用前后两次信号和单调时钟。自选程序按完整路径摘要触发。内置程序结合可见窗口、类名与 [UI Automation](packaging/CallProbe.cs) 控件。定时任务经 assistant_tools.tick → auto_join.start → native_meeting.start，先入库锁定本次调度。不会跳过登录、等候或密码步骤。
 - [采集](app.py) 每个音轨独立采集，Silero VAD 切段，有草稿、最终转写、声纹识别与落盘。原始 WAV 和 SQLite 在用户数据目录。时间戳使用已采集帧数，掉线及手动暂停不计入音轨。
@@ -18,13 +48,18 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
 npm ci
 npm run build
+node docs/guide.mjs
 ./packaging/probe.ps1
-.venv/Scripts/python.exe -X utf8 -m unittest -v test_meetings test_minutes test_quality test_lifecycle
+.venv/Scripts/python.exe -X utf8 -m unittest -v test_canvas test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle
 ./packaging/build.ps1
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-打包时 models 目录仅保留待分发模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.4.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装器 --verify-install 只在安装包旁新建独立目录、解包校验并在该目录内测试快捷方式，不注册到系统。实际安装入口为 release/EchoDesk-Setup-1.4.1-x64.exe。
+
+## 生成本机 Release
+
+打包后运行安装器的 `--verify-install` 模式。完成上述测试并在 TESTS.md 写入本次安装包的真实散列后，运行 `.venv/Scripts/python.exe -X utf8 packaging/release.py`。该脚本校验解包目录和五个选装包，比对安装包内外的手册与发布说明，检查交付用 Markdown 相对链接，再生成版本化 ZIP 与校验文件。ZIP 内含安装程序和文档。模型、宣传片和仓库源码分开保留。
 
 ## 扩展模块与测试
 
@@ -32,13 +67,13 @@ npm run build
 - packs.py 单独管理按需下载和离线导入。cloud_audio.py 接受显式授权后的兼容音频接口。owned.py 使用 Windows Job Object 约束自行启动的推理服务。
 - tests/cold.py 接受已安装 EchoDesk.exe 的绝对或相对路径，测试空目录首次启动、五个独立模型包、知识关联、问答与自定义模板。tests/desktop_flow.py 重放布局与业务交互，tests/downloads.py 向临时目录下载并校验语音模型。
 - tests/probe.py、tests/chain.py 需要用 .NET Framework csc 把 tests/Fixture.cs 编译为 test-output/Fixture.exe。tests/loopback.py 使用相同源码编译为 EchoDeskFlowFixture.exe，要求空闲的非默认 Realtek 数字输出。它不会选择麦克风。
-## 1.4.0 本机评估
+## 如何复核新版
 
 会中定稿在同一 SQLite 事务调用 radar.py，持久化带引用的文档、日历和进度候选。copilot.py 独立处理提问、检索、过期和取消。personal_voice.py 仅从独立授权样本生成语音。review.py 从完整录音生成新的候选，engine.py 在复核结束后归档。office.py 负责内容级转换。
 
-执行 python -m unittest test_followup test_sync test_product test_review test_meetings test_minutes test_quality test_lifecycle。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
+新增 tests/installer.py 在隔离目录加载成品安装程序集，使用随机注册项检查 1.4.0 升级、故障恢复及卸载。需要 release 下保留两版安装包。tests/guide.py、tests/bundled_ui.py 接受解包后的 EchoDesk.exe 路径，后者要求本机 models 中有 Qwen。tests/product_ui.py 和 tests/desktop_flow.py 可接收发布版主程序路径。tests/voice_local.py 使用 Windows 合成样本，不写到声卡。tests/latency.py 接收一段本地语音文件，比较两套分段策略。
 
 长会议性能使用 tests/scale.py 复现。同步接口首次返回全量状态，此后携带同一会议的 cursor 作为 since 按变更拉取。passages.py 使用 SQLite FTS5 trigram 索引已共享的笔记，首次启动自动建索引。当前打包环境 SQLite 3.45.3 在长笔记替换时使用 FTS5 secure-delete 会导致索引完整性检查失败，所以索引使用标准删除标记，数据库保留 PRAGMA secure_delete=ON。取消共享会立即使笔记不可检索，不承诺抹除磁盘、WAL 或备份中的残留数据。
 
 
-1.4.0 首次使用体验使用 tour.py 创建临时内存库，运行正式提取和纪要模块。followup.py 在 FTS5 中匹配先前的未完成任务，提供交接建议与发言时间线。tests/first_run.py 覆盖无模型引导、历史保护、A2UI 确认调整及跨会定位。宣传片视觉素材和制作流程见 [promo](promo/README.md)。可执行程序不含示例录音、影片或宣传配乐。
+首次体验由 tour.py 创建临时内存库，运行正式提取和纪要模块。followup.py 在 FTS5 中匹配先前的未完成任务，提供交接建议与发言时间线。tests/first_run.py 覆盖无模型引导、历史保护、A2UI 确认调整及跨会定位。宣传片视觉素材和制作流程见 [promo](promo/README.md)。可执行程序不含示例录音、影片或宣传配乐。
