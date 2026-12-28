@@ -11,7 +11,8 @@ def run(binary,data,models=None):
         socket_.bind(('127.0.0.1',0))
         port=socket_.getsockname()[1]
     base='http://127.0.0.1:'+str(port)
-    proc=subprocess.Popen([str(Path(binary).resolve()),'--headless'],cwd=root,env=dict(os.environ,
+    command=[str(Path(binary).resolve())] if binary else [sys.executable,'app.py']
+    proc=subprocess.Popen([*command,'--headless'],cwd=root,env=dict(os.environ,
         MEETING_PORT=str(port),MEETING_DATA=data,ECHO_MODEL_DIR=str(models or Path(data)/'empty')),
         creationflags=subprocess.CREATE_NO_WINDOW)
     try:

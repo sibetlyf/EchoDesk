@@ -37,6 +37,14 @@ with tempfile.TemporaryDirectory() as tmp:
         item,elapsed=timed(lambda:followup.match(c,mid,3600,'周琪','星河测试报告进度达到75%',True),20)
         assert item and item['id']==1
         print('earliest task of 900',elapsed,'ms',flush=True)
+        import reply_context,engine
+        cfg=engine.settings(c)
+        c.execute("update lines set text='星河版本确定周五发布。' where id=1")
+        query_row=dict(m=mid,id=3600,text='小林，星河版本什么时候发布？')
+        answer,elapsed=timed(lambda:reply_context.lookup(c,query_row,cfg),40)
+        assert answer['ref']==1 and '周五' in answer['answer'],answer
+        print('earliest matching line of 3600',elapsed,'ms',flush=True)
+        c.execute("insert into reply_search(reply_search,rank) values('integrity-check',1)")
     client=app.app.test_client()
     def fetch(extra=''):
         r=client.get('/api/state?id='+mid+extra,base_url='http://127.0.0.1:'+str(app.PORT),headers={'X-Session':app.TOKEN})

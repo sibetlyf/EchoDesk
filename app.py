@@ -100,6 +100,7 @@ def init(connect=None):
         surfaces.schema(c)
         tour.setup(c)
         followup.setup(c)
+        copilot.reply_context.setup(c)
         sync_state.setup(c)
         cols = {r[1] for r in c.execute("pragma table_info(calendar)")}
         if "auto" not in cols:
@@ -161,6 +162,8 @@ def add_line(
             if vector is not None
             else (None, None)
         )
+        # A rejected match still has a similarity score. Never attach it to a display label.
+        if not name or speaker:score=None
         speaker = speaker or name or (bank.assign(vector,track) if bank else "")
         if replace_id is not None:
             if not c.execute("update lines set start=?,stop=?,speaker=?,text=? where m=? and id=? and track=?",
@@ -291,10 +294,11 @@ def require_speech(cfg):
         raise ValueError('尚未安装所选转写或断句模型，请在设置 → 离线组件下载或导入语音包')
 
 def partial_due(end,step,elapsed=None):
-    # Early feedback, then less redundant decoding as the context grows.
+    # Anchor the first draft to speech onset, not a wall-clock boundary on the device.
     elapsed=end if elapsed is None else elapsed
-    stride=RATE//2 if elapsed<=RATE*1.5 else RATE
-    return end//stride!=(end-step)//stride
+    first=RATE*2//5
+    if elapsed-step<first<=elapsed:return True
+    return elapsed>=RATE and elapsed//RATE!=(elapsed-step)//RATE
 
 class Capture:
     def __init__(self, mid, selected):
@@ -315,6 +319,7 @@ class Capture:
         self.frames = {}
         self.partial = {}
         self.pending = {}
+        self.decoding = False
         self.generation = {}
         self.bank = SpeakerBank()
         with db() as c:
@@ -453,11 +458,17 @@ class Capture:
         try:
             for reader in self.readers:
                 reader.start()
+            if not self.cfg.get('cloudAudio'):
+                # Record from the first frame while preparing the selected ASR in this worker.
+                import speech
+                with speech.lock:speech.recognizer(self.cfg['language'],self.cfg['asr'])
             while any(t.is_alive() for t in self.readers) or not self.work.empty():
                 try:
                     if self.work.empty() and self.pending and not self.paused.is_set():
-                        try:track, (generation, samples) = self.pending.popitem()
-                        except KeyError:continue
+                        try:
+                            track=next(iter(self.pending.copy()))
+                            generation,samples=self.pending.pop(track)
+                        except (StopIteration,KeyError):continue
                         text = transcribe(
                             samples,
                             self.cfg["language"],
@@ -473,7 +484,9 @@ class Capture:
                     job = self.work.get(timeout=0.035)
                 except queue.Empty:
                     continue
-                decode(self.mid, *job, self.bank, self.cfg)
+                self.decoding=True
+                try:decode(self.mid, *job, self.bank, self.cfg)
+                finally:self.decoding=False
         except Exception as exc:
             self.errors.append(str(exc))
         finally:
@@ -689,9 +702,9 @@ def state():
             recording=recording,
             signals=None if not cursor.dirty('signals') else radar.cards(c,mid) if cfg["agent"] else [],
             revision=rows(c,"select phase,progress,detail,source from rereads where mid=?",(mid,)),
-            suggestions=rows(c,"""select j.*,l.text,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
+            suggestions=copilot.reply_context.present(c,rows(c,"""select j.*,l.text,l.speaker,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
                 left join grounding g on g.line=j.line left join lines e on e.id=g.ref
-                where l.m=? order by j.line desc limit 1""",(mid,)) if mid and cfg['agent'] else [],
+                where l.m=? order by j.line desc limit 1""",(mid,))) if mid and cfg['agent'] else [],
             model=cfg["model"] if cfg["provider"]!="rules" else "",
             shared=None if not cursor.dirty('notes') else [r[0] for r in c.execute('select nid from library')],
             audioReady=(cfg.get("cloudAudio") or model_store.ready(cfg["asr"])) and (model_store.BASE/"vad.onnx").is_file(),
@@ -1233,8 +1246,11 @@ def preferences(op):
     with db() as c:
         if op=='save' and current and any(k in request.json and request.json[k]!=current.cfg.get(k) for k in ('cloudAudio','audioURL','audioModel','audioConsent')):
             raise ValueError('正在录制，结束后再更改语音传输方式')
+        before=engine.settings(c)
         cfg = engine.configure(c, request.json, op == "save")
-        if op=='save' and not cfg['agent']:live.reset()
+        if op=='save' and (not cfg['agent'] or any(before[k]!=cfg[k] for k in ('recall','knowledge','styleLocal','threshold'))):
+            live.reset()
+            c.execute("delete from live_jobs where phase='草稿'")
     if op == "test":
         result = engine.chat(cfg, "用中文回答。", "只回答：连接成功", 32)
         return jsonify(message=result or "规则模式已就绪")
@@ -1420,10 +1436,11 @@ def manual_line(mid):
         offset = c.execute(
             "select coalesce(max(stop),0) from lines where m=?", (mid,)
         ).fetchone()[0]
+        questions=[]
         for value in text.splitlines():
             name, sep, content = value.partition("：")
             speaker = name.strip() if sep and len(name) <= 12 else ""
-            add_line(
+            key=add_line(
                 mid,
                 "text",
                 offset,
@@ -1432,7 +1449,9 @@ def manual_line(mid):
                 speaker=speaker,
                 connection=c,
             )
+            if key and copilot.ask.search(content if speaker else value):questions.append(key)
             offset += RATE
+    for key in questions[-8:]:live.submit(mid,key)
     return jsonify(ok=True)
 
 
@@ -1702,11 +1721,12 @@ def assistant():
         return jsonify(ok=True)
     with db() as c:
         profile=c.execute('select created from personal').fetchone()
-        recent=rows(c,"""select j.*,l.m,l.text,m.title,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
+        askers=[r[0] for r in c.execute("select distinct name from voices where space=? order by name",(SPACE,))]
+        recent=copilot.reply_context.present(c,rows(c,"""select j.*,l.m,l.speaker,l.text,m.title,g.ref,g.note,e.m as origin from live_jobs j join lines l on l.id=j.line
               left join grounding g on g.line=j.line left join lines e on e.id=g.ref
-              join meetings m on l.m=m.id where (?='' or l.m=?) order by j.line desc limit 15""",(request.args.get('mid',''),)*2)
+              join meetings m on l.m=m.id where (?='' or l.m=?) order by j.line desc limit 15""",(request.args.get('mid',''),)*2))
     cap=current
-    return jsonify(created=profile[0] if profile else '',script=personal_voice.script,ready=personal_voice.ready(),
+    return jsonify(askers=askers,created=profile[0] if profile else '',script=personal_voice.script,ready=personal_voice.ready(),
         routes=personal_voice.routes() if profile else [],recent=recent,grant=live.info(),mid=cap.mid if cap and live.active(cap.mid) else '')
 
 @app.post('/api/enroll')

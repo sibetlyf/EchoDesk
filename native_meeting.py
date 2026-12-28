@@ -192,12 +192,19 @@ def start(db,event,url):
             c.execute("update calendar set state=? where id=? and url=? and state!='已取消'",(text,event,url))
     def windows():
         return desktop().get(key,{}).get("windows",[])
+    def active():
+        with db() as c:
+            return bool(c.execute("""select 1 from calendar e join meetings m on e.mid=m.id
+                where e.id=? and e.url=? and e.state!='已取消'
+                and m.status in ('准备中','录制中','已暂停')""",(event,url)).fetchone())
     def run():
         try:
+            if not active():return
             old=windows()
             if classify(key,old,ui_probe([w[0] for w in old])) in ('live','reconnect','waiting'):
                 report("当前已有通话或在等候，请手动确认")
                 return
+            if not active():return
             if not launch(url):
                 report("未找到客户端，请先启动软件或使用邀请链接")
                 return
@@ -208,22 +215,28 @@ def start(db,event,url):
             report("等待客户端显示会议号和音视频设置")
             deadline=time.monotonic()+35
             while time.monotonic()<deadline:
-                with db() as c:
-                    row=c.execute("select e.state from calendar e join meetings m on e.mid=m.id where e.id=? and e.url=? and m.status in ('准备中','录制中','已暂停')",(event,url)).fetchone()
-                if not row or row[0]=='已取消':return
                 wins=windows()
+                if not active():return
                 handles=[w[0] for w in wins]
                 state=ui_probe(handles, None if submitted else code,key)
                 if state=='live':
                     report("已发现会中控件，请核对会场")
                     return
-                if state in ('waiting','submitted'):
+                first_submit=not submitted and state=='submitted'
+                if state=='uncertain':
+                    report('未收到客户端确认，请手动核对是否已加入')
+                    return
+                if state in ('waiting','submitted') and not submitted:
                     submitted=True
                     report('已提交，等待主持人准入')
                 if state in ('privacy','mismatch','ended','reconnect'):
                     report({'privacy':'无法确认麦克风和摄像头已关闭，请手动点击加入','mismatch':'会议号不一致，已停止自动操作','ended':'会议已结束','reconnect':'客户端正在重连'}[state])
                     return
-                time.sleep(.8 if submitted else .36)
+                # Advance on real transitions. After submit all probes are read-only.
+                if first_submit or state in ('filled','opened'):
+                    time.sleep(.09)
+                elif submitted:time.sleep(.8)
+                else:time.sleep(.18 if time.monotonic()<deadline-32 else .48)
             report("等待超时，请在客户端确认入会")
         except Exception:
             report("客户端暂不可用，请手动加入")

@@ -21,6 +21,11 @@ with tempfile.TemporaryDirectory() as folder:
  with app.db() as c:
     c.execute("insert into meetings(id,title,status) values('m','隔离测试','录制中')")
     voice.enroll(c,render(voice.script),'own-local')
+ probe=render('今天的演示会议将检查几个产品进度，下面开始确认。')
+ ref,ref_rate=sf.read(io.BytesIO(probe),dtype='float32')
+ vector=speech.voiceprint(speech.mono(ref.reshape(-1,1),ref_rate))
+ with app.db() as c:
+    c.execute('insert into voices(name,space,vector) values(?,?,?)',('测试合成提问人',app.SPACE,app.seal_voice(vector.tobytes())))
  q='新版本什么时候发布'
  name='小林'
  question=render(name+'，'+q+'？')
@@ -29,6 +34,8 @@ with tempfile.TemporaryDirectory() as folder:
  cap=SimpleNamespace(mid='m',selected={'system':1},paused=threading.Event(),stop=threading.Event(),network_hold=False,
        recovering={},levels={},partial={},work=queue.Queue(),frames={'system':len(samples)})
  app.current=cap
+ score=float(speech.embedding(samples)@vector)
+ print('independent reference score',round(score,3),'duration',round(len(samples)/16000,2),flush=True)
  incoming=speech.transcribe(samples)
  print('heard',incoming,flush=True)
  assert copilot.norm(incoming)==name+q
@@ -44,7 +51,7 @@ with tempfile.TemporaryDirectory() as folder:
         print('recheck',speech.transcribe(speech.mono(xs.reshape(-1,1),sr),'zh',''),flush=True)
         try:
             if not token:raise ValueError('无合格样本，保留草稿')
-            app.live.arm(dict(mid='m',alias=name,question=q,answer=response,route='isolated',consent=True,preview=token))
+            app.live.arm(dict(mid='m',alias=name,question=q,answer=response,route='isolated',consent=True,preview=token,asker='测试合成提问人'))
             break
         except ValueError as exc:
             print('guard blocked synthesis',i+1,str(exc),flush=True)

@@ -72,8 +72,10 @@ def ui_probe(handles,code='',expected=''):
         if not targets:return ''
         r=subprocess.run([str(ROOT/'CallProbe.exe'),','.join(targets),code or '-'],
             timeout=3.5,creationflags=subprocess.CREATE_NO_WINDOW,capture_output=True)
+        if code and r.returncode:return 'uncertain'
         return r.stdout.decode('ascii','ignore').strip()
-    except (OSError,subprocess.TimeoutExpired):return ''
+    except subprocess.TimeoutExpired:return 'uncertain' if code else ''
+    except OSError:return ''
 
 def classify(key,windows,hint=''):
     if hint=='reconnect' or any(RECONNECT.search(t) for _,_,t in windows):return 'reconnect'

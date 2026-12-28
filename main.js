@@ -1,4 +1,4 @@
-import {extension,toolbar,extras,pulse,afterPage} from './extensions.js'
+import {extension,toolbar,extras,pulse,afterPage,replyCard} from './extensions.js'
 import {markdown,modelView,pageView,calendarView,recordingView,clearAgenda,meetingView,partialView} from './workspace.js'
 const platforms=['腾讯会议','移动会议','飞书会议','钉钉会议'].map((name,i)=>({name,id:['wemeet','cloudvideo','feishu','dingtalk'][i]}))
 let agendaTarget
@@ -103,7 +103,7 @@ function meeting(){
  if(!m)return empty('未找到会议')
  return '<div id="meeting-header"></div>'+
  (m.error?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
- (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 有声片段将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus">'+escapeText(state.joinStatus)+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
  '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div class="row range13"></div><div id="lines"></div><div class="row range13"></div></section>'+
@@ -187,8 +187,23 @@ function paintPin(){
 }
 
 let pane='transcript'
+let openAnswer='',dismissedAnswer=''
+function answerView(){
+ const dest=$('answerTip')
+ if(!dest)return
+ const reply=state.suggestions?.[0]
+ const key=reply&&mid+':'+reply.line
+ const show=reply&&pane==='transcript'&&busy(current())&&!state.paused&&key!==dismissedAnswer
+ const revision=show?JSON.stringify([key,openAnswer===key,reply]):''
+ if(dest.dataset.revision===revision)return
+ dest.dataset.revision=revision
+ dest.innerHTML=show?'<div class="row answerHead15"><strong>会议 Agent</strong><span>'+escapeText([reply.speaker,reply.text].filter(Boolean).join(' · '))+'</span>'+
+    button(openAnswer===key?'收起':reply.mode==='冲突'?'核对冲突':reply.mode==='待核对'?'待核对':'查看建议','expandAnswer',key,'soft')+
+    button('忽略','dismissAnswer',key,'link')+'</div>'+(openAnswer===key?replyCard(reply,mid):''):''
+}
 function showPane(name){
  pane=name
+ answerView()
  document.querySelectorAll('[data-pane]').forEach(x=>x.hidden=x.dataset.pane!==pane)
  document.querySelectorAll('[data-action=pane]').forEach(x=>x.classList.toggle('selected',x.dataset.id===pane))
 }
@@ -284,7 +299,7 @@ function roomPanel(){
  const prompts=missing.map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
  return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
  (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
- signalView()+ (latest&&!state.paused?'<article class="suggestion12"><div class="row between"><small>'+escapeText(latest.source)+'</small>'+(latest.note?button('打开依据','openNote',latest.note,'soft'):latest.ref?button('定位依据','hit',latest.origin+':'+latest.ref,'soft'):'')+button('查看提问','hit',mid+':'+latest.line,'link')+'</div><strong>'+escapeText(latest.text)+'</strong><p>'+escapeText(latest.answer)+'</p><small>'+escapeText(latest.phase+' · '+latest.reason)+'</small>'+button('回复设置','coLive',mid,'link')+'</article>':'')+
+ signalView()+ (latest&&!state.paused?replyCard(latest,mid):'')+
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
@@ -439,6 +454,7 @@ async function refresh(full=true){
  if(full||!old){render();return}
  if(page==='meeting'){
   if(old.meetings.find(m=>m.id===mid)?.status!==current()?.status||old.reports!==state.reports){render();return}
+  answerView()
   if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
   if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
   if($('joinStatus'))$('joinStatus').textContent=state.joinStatus||''
@@ -633,6 +649,8 @@ async function act(action,id,b){
   return
  }
  if(action==='privateNote'){await go('meeting',id);return showPane('private')}
+ if(action==='expandAnswer'){openAnswer=id===openAnswer?'':id;answerView();return}
+ if(action==='dismissAnswer'){dismissedAnswer=id;answerView();return}
  if(action==='pane')return showPane(id)
  if(action==='detected'){const r=await json('join',{title:id,url:''});return go('meeting',r.id)}
  if(action==='joinDialog')return popup('加入会议','<form id="joinForm">'+inviteFields()+'<label>会议主题<input name="title" id="roomTitle" placeholder="可选"></label>'+check('automatic','尝试自动加入桌面客户端',false)+'</form>'+button('加入会议','join','','primary'))

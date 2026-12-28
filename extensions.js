@@ -311,6 +311,11 @@ export async function extras(a,id,el){
    const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=(doc.title||'会议记录').replace(/[\\/:*?"<>|]/g,'_').slice(0,90)+'.'+id
    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000);break}
  case 'coLive':await assistantUI(id);break
+ case 'draftOwn':{
+    const [meeting,key]=id.split(':')
+    await assistantUI(meeting,key)
+    break
+ }
  case 'enrollOwn':{
   if(!$('ownConsent').checked||!api.ownAudio())throw new Error('请独立录制本人台词并授权')
   const f=new FormData();f.set('file',api.ownAudio());f.set('consent','own-local')
@@ -318,7 +323,7 @@ export async function extras(a,id,el){
  case 'dismissOwn':if(confirm('撤销授权并删除本人拟声样本？')){await json('assistant',{op:'revoke'});await assistantUI(id)}break
  case 'cancelOwn':await json('assistant',{op:'cancel'});$('cancelBanner')?.remove();if($('ownStatus')?.isConnected&&$('dialog').open)await assistantUI(id);break
  case 'sampleOwn':case 'armOwn':{
-  const data={op:a==='armOwn'?'arm':'sample',mid:id,alias:$('myAlias').value,question:$('ownQ').value,answer:$('ownA').value,route:$('ownRoute').value,consent:$('ownAuto').checked,preview:$('preview').dataset.id}
+  const data={op:a==='armOwn'?'arm':'sample',mid:id,alias:$('myAlias').value,question:$('ownQ').value,answer:$('ownA').value,route:$('ownRoute').value,asker:$('ownAsker').value,consent:$('ownAuto').checked,preview:$('preview').dataset.id}
   if(!data.answer.trim())throw new Error('请填写准备回复的原话')
   if(a==='armOwn'&&!data.preview)throw new Error('请先合成并试听通过回听的原话')
   $('ownStatus').textContent=a==='armOwn'?'正在核对批准的原话…':'正在本机合成并回听，最多尝试 3 次…'
@@ -448,25 +453,49 @@ async function insights12(mid){
  (a?'<div class="row">'+a.quoted.slice(0,10).map(i=>b('['+i+']','locate',i,'link')).join('')+'</div>':'')
 }
 
-async function assistantUI(id=''){
+export function replyCard(r,mid,log=false){
+ const direct=r.note?b('打开依据','openNote',r.note,'soft'):r.ref?b('定位依据','hit',r.origin+':'+r.ref,'soft'):''
+ const other=r.other?b(r.mode==='冲突'?'对照另一条':'初始任务','hit',r.second_mid+':'+r.other,'soft'):''
+ const tag=r.mode||r.phase
+ return '<article class="suggestion12 answer15" data-mode="'+esc(tag)+'"><div class="row between"><span class="tag">'+esc(tag)+'</span><small>'+esc([log?r.title:'',r.speaker].filter(Boolean).join(' · '))+'</small></div>'+
+ '<strong>'+esc(r.text)+'</strong><p>'+esc(r.answer)+'</p>'+
+ (r.mode==='冲突'&&r.second_text?'<div class="compare15"><blockquote><small>'+esc(r.source)+'</small>'+esc(r.first_text||'请打开依据核对')+direct+'</blockquote><blockquote><small>'+esc(r.second_title)+'</small>'+esc(r.second_text.slice(0,160))+other+'</blockquote></div>':'')+
+ '<small>'+esc([r.mode==='冲突'?'':r.source,r.reason].filter(Boolean).join(' · '))+'</small>'+
+ '<div class="row">'+(r.task?b('任务轨迹','trail14',r.task,'primary'):'')+(r.mode==='冲突'&&r.second_text?'':direct+other)+b('查看提问','hit',mid+':'+r.line,'link')+
+ (!log?b('回复设置','coLive',mid,'link'):'')+
+ (r.phase==='草稿'&&r.mode==='原话'&&r.answer.length<=36?b('用作回复草稿','draftOwn',mid+':'+r.line,'soft'):'')+'</div></article>'
+}
+async function assistantUI(id='',draft=''){
  const d=await api.json('assistant?mid='+encodeURIComponent(id))
  api.resetAudio()
  if($('preview'))URL.revokeObjectURL($('preview').src)
  const mid=id||d.mid,can=!!mid&&mid===d.mid&&d.routes.length&&d.ready
- const log=d.recent.map(r=>'<article><div class="row between"><small>'+esc(r.title)+'</small><span class="tag">'+esc(r.phase)+'</span></div><strong>'+esc(r.text)+'</strong><p>'+esc(r.answer)+'</p><small>'+esc(r.source+' · '+r.reason)+'</small>'+b('原话','hit',r.m+':'+r.line,'link')+(r.ref?b('定位依据','hit',r.origin+':'+r.ref,'soft'):r.note?b('打开依据','openNote',r.note,'soft'):'')+'</article>').join('')
+ const log=d.recent.map(r=>replyCard(r,r.m,true)).join('')
+ const selected=d.recent.find(r=>String(r.line)===draft&&r.phase==='草稿'&&r.mode==='原话')
+ if(draft&&!selected)throw new Error('建议已撤回，请重新核对原话')
  api.popup('会中助手', '<div class="row between"><strong>点名提问 · '+(d.grant?'已授权一次':'仅生成建议')+'</strong>'+b('刷新','coLive',mid,'link')+'</div>'+
- (d.grant?'<article><p>'+esc(d.grant.cue)+' → '+esc(d.grant.answer)+'</p>'+b('立即撤销本场代答','cancelOwn',mid,'primary')+'</article>':'')+
+ (d.grant?'<article><p>'+esc((d.grant.asker?d.grant.asker+' 提问 · ':'')+d.grant.cue)+' → '+esc(d.grant.answer)+'</p>'+b('立即撤销本场代答','cancelOwn',mid,'primary')+'</article>':'')+
  '<div id="ownStatus" role="status"></div>'+
- (log||'<p class="muted">会议系统音轨出现问题时，助手会检索本场、历史会议和已共享笔记，在这里给出带依据的草稿。</p>')+
+ (draft?'<article><strong>'+esc(selected.text)+'</strong><p>'+esc(selected.answer)+'</p><small>按原话核对。草稿不会直接发声，授权只对之后再次出现的完整提问生效。</small></article>':
+    (log?'<details open><summary>最近提问 · '+d.recent.length+'</summary>'+log+'</details>':'<p class="muted">系统音轨和手动添加的提问都会生成建议。手动记录不会触发代答。</p>'))+
  '<h3>本人声音</h3>'+(d.ready?'':'<p>请在设置的离线组件中导入 EchoDesk-voice.echomodel。自动代答还需 SenseVoice 回听校验。</p>')+
  (d.created?'<div class="row between"><small>本机已加密保存 · '+esc(d.created)+'</small>'+b('删除样本并撤销','dismissOwn',mid,'link')+'</div>'+
  '<label>回复原话，自动加上“这是智能助手”<input id="ownA" maxlength="36" placeholder="会议决定周五发布新版本。"></label>'+b('合成试听','sampleOwn',mid,'soft')+
  '<h3>本场自动回复</h3><label>别人叫我的称呼<input id="myAlias" placeholder="小林"></label><label>紧接称呼的完整问题<input id="ownQ" placeholder="新版本什么时候发布"></label>'+
+ '<label>限定提问人（选填）<select id="ownAsker"><option value="">不限制提问人，仅匹配完整称呼和问题</option>'+d.askers.map(name=>opt(name,name)).join('')+'</select></label>'+
+ '<small>选择已登记成员后，仅在该声纹匹配、语音时长和相似度足够时尝试代答。声纹可能误判。</small>'+
  '<label>仅输出到专用虚拟线路<select id="ownRoute"><option value="">选择已接入会议麦克风的线路</option>'+d.routes.map(r=>opt(r.id,r.name)).join('')+'</select></label>'+
  '<small>本场 10 分钟内限一次。匹配完整问题后等待 3 秒，可取消。敏感提问、插话或断线时停止。助手不会打开麦克风。</small>'+
  (can?'<label class="row"><input type="checkbox" id="ownAuto">已试听该条回复并告知参会者，授权使用此音频</label>'+b('回听校验并授权一次','armOwn',mid,'primary'):'<p class="warn">需在当前会议采集系统音轨，安装拟声包并连接虚拟音频线路。</p><input hidden id="ownAuto">'):
  '<p>安静环境下，按自然语速朗读 3–15 秒</p><blockquote>'+esc(d.script)+'</blockquote>'+b('开始录制','record','','soft')+' <small id="recordState"></small><label class="row"><input type="checkbox" id="ownConsent">这是我本人声音，授权在本机加密保存并合成。可随时撤销。</label>'+b('保存本人样本','enrollOwn',mid,'primary'))+
  '<audio controls hidden id="preview"></audio>')
+ if(selected&&$('ownA')){
+    $('ownA').value=selected.answer
+    const match=selected.text.match(/^([\u4e00-\u9fffA-Za-z]{2,12})[，,]\s*(.+)$/)
+    $('myAlias').value=match?.[1]||''
+    $('ownQ').value=(match?.[2]||selected.text).replace(/[？?。]+$/,'')
+    if(d.askers.includes(selected.speaker))$('ownAsker').value=selected.speaker
+ }
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('cancelBanner'))api.json('assistant',{op:'cancel'}).catch(()=>{})})
 

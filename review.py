@@ -91,7 +91,7 @@ def aligned(samples,cfg):
     # Cluster on long contexts, then cut VAD segments at speaker changes.
     turns=[]
     if cfg['diarize'] and len(samples)>RATE*3 and all((speech.MODELS/n).is_file() for n in ('segmentation.onnx','speaker.onnx')):
-        with speech.lock:turns=speech.diarizer().process(samples).sort_by_start_time()
+        with speech.segment_lock:turns=speech.diarizer().process(samples).sort_by_start_time()
     def region(start,end):
         cover=defaultdict(int)
         for t in turns:

@@ -11,7 +11,10 @@ from scipy.signal import resample_poly
 
 MODELS = model_store.BASE
 RATE = 16000
+# Each native model remains serialized while other model families can run independently.
 lock = threading.RLock()
+speaker_lock = threading.RLock()
+segment_lock = threading.RLock()
 
 
 @functools.lru_cache(maxsize=2)
@@ -111,7 +114,7 @@ def transcribe(samples, language="auto", dictionary="", asr="sensevoice"):
 def embedding(samples):
     if not (MODELS/'speaker.onnx').is_file() or len(samples) < RATE * 1.2:
         return None
-    with lock:
+    with speaker_lock:
         model = extractor()
         stream = model.create_stream()
         stream.accept_waveform(RATE, samples)
@@ -183,7 +186,7 @@ def attributed_turns(samples):
     if not (MODELS/'segmentation.onnx').is_file() or not (MODELS/'speaker.onnx').is_file() or len(samples) < RATE * 3:
         yield 0, samples, False
         return
-    with lock:
+    with segment_lock:
         turns = diarizer().process(samples).sort_by_start_time()
     starts = [0]
     for left, right in zip(turns, turns[1:]):
