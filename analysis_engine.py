@@ -31,7 +31,7 @@ NAME = re.compile(
 )
 
 
-def facts(text, speaker=""):
+def facts(text, speaker="", continuation=False):
     from reminders import parse
     reminders = parse(text)
     if reminders:
@@ -55,8 +55,13 @@ def facts(text, speaker=""):
             phrase,
         )
         actionable = ACTION.search(phrase) or (due and re.search(VERB, phrase))
+        planned = due and re.search(r'(?:工作|安排|任务|计划|继续).{0,24}(?:训练|评估|筛选|对比|比较|验证)', phrase)
+        extra = continuation and re.match(r'^(还有|另外|接着|然后).{1,45}(?:评估|筛选|对比|比较|验证)', phrase)
+        if (planned or extra) and not re.search('不|没|从未|无需|已|过了|原定|原计划',phrase):
+            actionable = True
         if actionable and not blocked:
-            candidate = re.sub(r"^(?:请|由|交给)\s*", "", phrase)
+            from editorial import clean, filler_owner
+            candidate = re.sub(r"^(?:请|由|交给)\s*", "", clean(phrase))
             candidate = re.sub(r"^(?:在|于)?(?:" + TIME.pattern + r")", "", candidate)
             candidate = re.sub(r"^(?:" + CLOCK.pattern + r")", "", candidate).lstrip(
                 "在于前之前 ，"
@@ -64,7 +69,7 @@ def facts(text, speaker=""):
             match = NAME.search(candidate)
             owner = match.group(1) if match else ""
             if (
-                re.match(VERB, owner)
+                filler_owner(owner) or re.match(VERB, owner)
                 or owner.startswith(
                     (
                         "我们",

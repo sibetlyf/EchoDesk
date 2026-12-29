@@ -35,6 +35,10 @@ def put(c,mid,key,kind,text,owner,due):
     if kind=='待办' and (not owner or owner=='我') and re.search('我来|我负责|我会|我将',text):
         speaker=c.execute('select speaker from lines where id=?',(key,)).fetchone()[0]
         if speaker and not speaker.startswith('发言人 ') and speaker!='未识别':owner=speaker
+    if kind in ('待办','关键信息'):
+        from editorial import written, useful
+        if kind=='关键信息' and not useful(text):return
+        text=written(text,task=kind=='待办') or text
     if kind=='风险与未决':
         if not re.search('风险|异常|故障|阻塞|受阻|延期|推迟|问题|缺少|待定|待确认|未定|未通过|未达成|无法|取消|撤回|撤销|否决|作废|推翻|不再采用|尚未|谁来|未解决|未决定|risk|blocked',text,re.I):
             return

@@ -182,8 +182,10 @@ def add_line(
                 "insert into lines(m,track,start,stop,speaker,score,text) values (?,?,?,?,?,?,?)",
                 (mid, track, start, stop, speaker, score, text.strip()),
             ).lastrowid
+        from editorial import continues_plan
+        continuation = continues_plan(c,mid,key,track,start,speaker,text)
         for kind, content, owner, due in facts(
-            text, "" if speaker.startswith("发言人 ") or speaker=="未识别" else speaker
+            text, "" if speaker.startswith("发言人 ") or speaker=="未识别" else speaker, continuation=continuation
         ):
             if kind=="待办" and followup.HANDOFF.search(content):
                 # Reassignments require explicit approval, never create a second task.

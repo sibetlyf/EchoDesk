@@ -1,6 +1,7 @@
 """Cited local context and verifiable task fields, independent of LLM generation."""
 import re
 import digest
+import editorial
 from analysis_engine import terms
 
 def recall(c,mid,lines):
@@ -8,7 +9,8 @@ def recall(c,mid,lines):
     from reply_context import topics
     title=c.execute("select title from meetings where id=?",(mid,)).fetchone()[0]
     def keywords(s):
-        return terms(re.sub('产品周会|即时会议|上次|本周|周五|今天|我们|负责|决定|需要|跟进|安排|提交|计划',' ',s))
+        s=re.sub(r'(?i)[\w.-]+\.exe(?:\s+\d{1,2}:\d\d(?::\d\d)?)?', ' ', s)
+        return terms(re.sub('然后|这个|那个|就是|还有|明天|后天|大家|的话|大概|一下|产品周会|即时会议|上次|本周|周五|今天|我们|负责|决定|需要|跟进|安排|提交|计划',' ',s))
     named={}
     for line in lines:
         text=line['text']
@@ -39,7 +41,7 @@ def recall(c,mid,lines):
     ranked=[]
     for row in candidates.values():
         match=keywords(row['text']+' '+row['title']) & tokens
-        same=title==row['title'] and len(title)>3 and title not in ('即时会议','线下会议')
+        same='.exe' not in title.lower() and title==row['title'] and len(title)>3 and title not in ('即时会议','线下会议')
         direct=max((named[s] for s in names if s.casefold() in row['text'].casefold() or s==row['title']),default=0)
         if same or len(match)>=3 or direct>=2:
             ranked.append((len(match)+4*same+10*direct,row))
@@ -162,6 +164,23 @@ def assemble(c,mid,lines,cfg,draft,history):
     actions=assignments(c,mid,cfg.get('recall',True))
     total_actions=len(actions)
     ids={x['id']:x for x in lines}
+    saved=cfg.get('summaries',{})
+    prose=editorial.summaries(draft or '',lines)
+    if saved:
+        prose.update(editorial.summaries('\n'.join(f'[{i}] {v}' for i,v in saved.items()),lines))
+    def summary(i):
+        return prose.get(str(i)) or editorial.written(ids[i]['text'])
+    edited={t['id'] for t in tasks if t['edited']}
+    for item in actions:
+        if item['id'] in edited or item['line'] not in ids:continue
+        if editorial.filler_owner(item['owner']):item['owner']=''
+        original=ids[item['line']]['text']
+        reminders=editorial.parse(original)
+        if len(reminders)==1 and item['text'].strip('。') in original:
+            item['text'],when=reminders[0]
+            item['due']=item['due'] or when
+        elif item['text'] in original:
+            item['text']=editorial.written(item['text'],task=True) or item['text']
     all_ids=sorted(ids,key=lambda i:(ids[i]['start'],i))
     index={v:k for k,v in enumerate(all_ids)}
     texts=[ids[i]['text'] for i in all_ids]
@@ -205,7 +224,7 @@ def assemble(c,mid,lines,cfg,draft,history):
         for ref in refs:
             linked=attributed.get(ref,[])
             item=dict(linked[0]) if len(linked)==1 else dict(owner='',due='',state='')
-            item.update(ref=ref,text=ids[ref]['text'],progress=progress(ids[ref]['text']))
+            item.update(ref=ref,text=summary(ref),progress=progress(ids[ref]['text']))
             # Attribute each progress statement as of its own timeline position.
             for change in changes.get(item.get('id'),[]):
                 if (ids[ref]['start'],ref)<(change['start'],change['id']):
@@ -231,7 +250,7 @@ def assemble(c,mid,lines,cfg,draft,history):
         return '\n'.join(lines)
     def quote(i):
         l=ids[i];selected.add(i)
-        return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(l['text'])}"
+        return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(summary(i))}"
     def history_block(title):
         if not history:return '未找到相关历史。'
         spec=sections.get(title,'')
@@ -274,7 +293,8 @@ def assemble(c,mid,lines,cfg,draft,history):
             return (render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。')+overflow()
         else:
             votes=[index[i] for i in proposed if i in index]
-            highlights=[all_ids[i] for i in digest.highlights(texts,10,votes)]
+            noise={n for n,t in enumerate(texts) if not editorial.useful(t)}
+            highlights=[all_ids[i] for i in digest.highlights(texts,10 if len(texts)>=40 else 6,votes,noise)]
             keep=highlights if re.search(r'重点|要点|内容|摘要|概述|议题|背景|讨论|总结',title) else [i for i in ordered if terms(title)&terms(ids[i]['text'])]
             layout=render(title,keep)
             if layout:return layout
@@ -282,7 +302,7 @@ def assemble(c,mid,lines,cfg,draft,history):
             if not sections and ('表格' in cfg.get('template','') or '|' in cfg.get('template','')):
                 selected.update(keep)
                 return '| 原文 | 发言人 | 内容 |\n|---|---|---|\n'+'\n'.join(
-                    '| ['+str(i)+'] | '+(ids[i]['speaker'] or '待确认').replace('|','\\|')+' | '+ids[i]['text'].replace('|','\\|').replace('\n',' ')+' |' for i in keep)
+                    '| ['+str(i)+'] | '+(ids[i]['speaker'] or '待确认').replace('|','\\|')+' | '+summary(i).replace('|','\\|').replace('\n',' ')+' |' for i in keep)
             return '\n'.join(quote(i) for i in keep)
         refs=list(dict.fromkeys(r['ref'] for r in tasks if r['kind']==kind))
         layout=render(title,refs)
@@ -299,5 +319,5 @@ def assemble(c,mid,lines,cfg,draft,history):
         body+='\n\n**历史参考 · 非本场决议**\n\n'+references(history).replace('\n','\n\n')
     audit={'headings':titles,'taskCount':total_actions,'shownTasks':len(actions),'progressCount':sum(bool(r['progress']) for r in actions),'total':len(lines),'quoted':sorted(selected),'badRefs':len(set(proposed)-set(ids)),
            'unresolved':sum(t['kind']=='待办' and not(t['owner'] and t['due']) for t in tasks),
-           'history':len(history),'mode':'原文提取' if not draft else '模型选句 · 原文核验'}
+           'history':len(history),'mode':'本地整理' if not draft else '模型选句 · 本地核验'}
     return body,audit

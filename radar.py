@@ -185,6 +185,11 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None,cfg=None):
         if not changed and EVENT.search(phrase) and (DATE.search(phrase) or TIME.search(phrase) or '改期' in phrase):
             due=when(phrase,now)
             title=re.sub(r'^(那就|我们|确定|定在|安排|定于|在|请大家|召开|举行|开(?=.{2,}会)|，|、|,|\s)+','',TIME.sub('',DATE.sub('',phrase))).strip(' ，,')
+            if '提醒我' in phrase:
+                from reminders import parse
+                reminders = parse(phrase)
+                if len(reminders)==1 and '（会议号 ' in reminders[0][0]:
+                    title=reminders[0][0]
             title=(title or '会议安排')[:54]
             previous=c.execute("""select e.* from event_origin o join calendar e on o.event=e.id
               where o.mid=? and (o.line=? or e.due=?) order by e.id desc limit 1""",(mid,line,due)).fetchone()
@@ -193,9 +198,9 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None,cfg=None):
             if previous and previous['due']==due and previous['title']==title and previous['state']=='会议提及' and not UNCERTAIN.search(phrase):
                 card('日程',previous['title'],due,event=previous['id']);continue
             if not due or UNCERTAIN.search(phrase) or not cfg['agendaCapture'] or not allow_event:
-                card('日程建议',phrase,due or '');continue
+                card('日程建议',title if '（会议号 ' in title else phrase,due or '');continue
             if previous or conflict:
-                card('日程冲突',phrase,due);continue
+                card('日程冲突',title if '（会议号 ' in title else phrase,due);continue
             event=c.execute("insert into calendar(title,due,url,state,auto,mid) values(?,?,'','会议提及',0,?)",(title,due,mid)).lastrowid
             c.execute('insert into event_origin values(?,?,?)',(event,mid,line))
             card('日程',title,due,event=event)
