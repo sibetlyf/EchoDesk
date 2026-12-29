@@ -34,3 +34,7 @@
 .nbViewport g{cursor:grab;touch-action:none;user-select:none}
 @media print{body:has(.nbRead) *{visibility:hidden}body .nbRead,body .nbRead *{visibility:visible!important}body .nbRead{position:absolute;inset:0;max-height:none;overflow:visible;border:0;color:black}body .nbRead button{display:none}}
 @media(prefers-reduced-motion:no-preference){.nbDialog[open]{animation:nbEnter .16s ease-out}@keyframes nbEnter{from{opacity:0;transform:translateY(6px)}}}
+
+.boardWide30{position:fixed;inset:10px;z-index:99;padding:18px;background:var(--panel);overflow:auto;border-radius:14px}
+.boardWide30 .nbViewport{height:72vh}
+.nbViewport svg{display:block;margin:auto}

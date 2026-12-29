@@ -154,15 +154,16 @@ def audio_path(mid, track):
 
 
 def add_line(
-    mid, track, start, stop, text, vector=None, speaker="", connection=None, bank=None, replace_id=None
+    mid, track, start, stop, text, vector=None, speaker="", connection=None, bank=None, replace_id=None, batch=None
 ):
     if not text.strip():
         return
     with nullcontext(connection) if connection else db() as c:
         if not connection:
             c.execute("begin immediate")
+        cfg=batch[0] if batch else engine.settings(c)
         name, score = (
-            identify(vector, profiles(c), engine.settings(c)["threshold"])
+            identify(vector, profiles(c), cfg["threshold"])
             if vector is not None
             else (None, None)
         )
@@ -197,17 +198,16 @@ def add_line(
             focus_items.put(c,mid,key,kind,content,owner,due)
         if replace_id is not None:
             c.execute("delete from signal_cards where line=? and hidden=0",(key,))
-        phase=c.execute("select status from meetings where id=?",(mid,)).fetchone()[0]
+        phase=batch[1] if batch else c.execute("select status from meetings where id=?",(mid,)).fetchone()[0]
         c.execute("savepoint local_routing")
         try:
-            radar.route(c,mid,key,speaker,text,phase in ('准备中','录制中','已暂停','收尾中'))
+            radar.route(c,mid,key,speaker,text,phase in ('准备中','录制中','已暂停','收尾中'),cfg=cfg)
         except Exception:
             c.execute("rollback to local_routing")
             briefcase.event(c,mid,'联动失败','原话已保存 · '+str(key))
         finally:c.execute("release local_routing")
-        cfg=engine.settings(c)
         engine.semantics.enqueue(c,mid,key,cfg)
-        if agent_enabled and phase in ('准备中','录制中') and engine.harness.enabled(c,mid,cfg):
+        if agent_enabled and engine.harness.local_plan('live',text,[]) and phase in ('准备中','录制中') and engine.harness.enabled(c,mid,cfg):
             engine.harness.submit(c,mid,cfg,'live',line=key)
         return key
 
@@ -710,8 +710,14 @@ def asset(name):
 
 @app.post("/api/models/asr/preview")
 def preview_asr():
+    if request.content_length and request.content_length>40*1024*1024+4096:raise ValueError("音频不能超过 40 MB")
     key = request.form["model"]
-    if not model_store.ready(key):
+    cfg=None
+    if request.form.get("mode")=="meeting":
+        with db() as c:
+            cfg=cloud_audio.private(c,engine.settings(c))
+            key=cfg['asr']
+    if not (cfg and cfg.get('cloudAudio')) and not model_store.ready(key):
         raise ValueError("语音模型尚未安装")
     language = request.form.get("language", "auto")
     if language not in ("auto", "zh", "en", "ja", "ko", "yue"):
@@ -723,19 +729,30 @@ def preview_asr():
             if (
                 src.channels > 2
                 or not 8000 <= src.samplerate <= 96000
-                or not 0 < len(src) <= 30 * src.samplerate
+                or not 0 < len(src) <= (90 if request.form.get("mode")=="meeting" else 30) * src.samplerate
             ):
-                raise ValueError("请选择 30 秒内的单声道或双声道音频")
+                raise ValueError("请选择单声道或双声道音频，会议片段最多 90 秒，模型试听最多 30 秒")
             samples = mono(src.read(dtype="float32"), src.samplerate)
     except sf.LibsndfileError as e:
         raise ValueError("音频无法读取，请尝试 WAV 或 FLAC") from e
     start = time.perf_counter()
-    text = "".join(
-        transcribe(part, language, request.form.get("dictionary", ""), key)
-        for _, part in segments(samples)
-    )
+    text=''
+    source='本机'
+    if cfg and cfg['cloudAudio']:
+        try:
+            text=cloud_audio.transcribe(samples,cfg)
+            if text:source='云端'
+        except (ValueError,RuntimeError,OSError):
+            if not model_store.ready(key):raise
+        if not text:source='本机兜底'
+    if not text:
+        if not model_store.ready(key):raise ValueError('未识别到文字，本机未安装备用模型')
+        pieces=list(segments(samples,enhance=True))
+        if pieces and len(samples)<=8*RATE:pieces=[(0,samples)]
+        dictionary=cfg['dictionary'] if cfg else request.form.get('dictionary','')
+        text="".join(transcribe(part,language,dictionary,key) for _,part in pieces)
     return jsonify(
-        text=text,
+        source=source,text=text,
         seconds=round(len(samples) / RATE, 2),
         elapsed=round(time.perf_counter() - start, 2),
     )
@@ -1580,6 +1597,12 @@ def video_audio():
     return jsonify(cues)
 
 
+@app.post("/api/chapters")
+def chapter_view():
+    import chapter_plan
+    return jsonify(chapter_plan.handle(agent,request.json))
+
+
 @app.post("/api/video/ask")
 def video_ask():
     with db() as c:
@@ -1799,6 +1822,7 @@ def manual_line(mid):
             "select coalesce(max(stop),0) from lines where m=?", (mid,)
         ).fetchone()[0]
         questions=[]
+        batch=(engine.settings(c),c.execute("select status from meetings where id=?",(mid,)).fetchone()[0])
         for value in text.splitlines():
             name, sep, content = value.partition("：")
             speaker = name.strip() if sep and len(name) <= 12 else ""
@@ -1809,7 +1833,7 @@ def manual_line(mid):
                 offset + RATE,
                 content if speaker else value,
                 speaker=speaker,
-                connection=c,
+                connection=c,batch=batch,
             )
             if key and copilot.ask.search(content if speaker else value):questions.append(key)
             offset += RATE
@@ -1836,6 +1860,25 @@ def harness_api(mid):
     with db() as c:
         if request.json.get('op','view')!='view':c.execute("begin immediate")
         return jsonify(engine.harness.handle(c,mid,request.json))
+
+
+@app.post("/api/audit/<mid>")
+def audit_meeting(mid):
+    import audit_room
+    with db() as c:
+        op=request.json.get('op','view')
+        c.execute("begin" if op=='view' else "begin immediate")
+        if not c.execute("select 1 from meetings where id=?",(mid,)).fetchone():abort(404)
+        cfg=engine.settings(c)
+        message=''
+        if op=='review':
+            message=audit_room.replay(c,mid,cfg)
+            agent.refresh_tasks(c,mid)
+        elif op=='forget':
+            c.execute("delete from agent_pins where line=? and exists(select 1 from lines where id=? and m=?)",
+                (request.json['line'],request.json['line'],request.json['source']))
+        elif op!='view':abort(400)
+        return jsonify(message=message,**audit_room.read(c,mid,cfg))
 
 
 @app.post("/api/agent/<mid>/<op>")

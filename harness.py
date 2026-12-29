@@ -32,6 +32,7 @@ def setup(c):
     create table if not exists live_inputs(
       run integer references agent_runs(id) on delete cascade,
       line integer references lines(id) on delete cascade, primary key(run,line));
+    create index if not exists agent_live_queue on agent_runs(mid,lane,phase);
     create index if not exists agent_work on agent_runs(phase,lane,due);
     create index if not exists agent_recent on agent_runs(mid,id);
     update agent_runs set phase='排队' where phase='执行中';
@@ -138,14 +139,17 @@ def local_plan(lane,focus,trace):
     if re.search('代答|提问|回复',focus):picks.append('questions')
     if re.search('转交|变更|交接|延期|跨会',focus):picks.append('changes')
     if re.search('上次|之前|历史|延续|记忆|前次',focus):picks+=['memory','history']
-    if re.search('资料|文档|清单|文件|《|方案|附件',focus):picks.append('knowledge')
+    if re.search('资料|文档|清单|文件|《|方案|附件|视频|笔记|知识库',focus):picks.append('knowledge')
+    if re.search('未完成|未结|遗留|上次安排|上次任务|待跟进|未办',focus):picks.append('open_tasks')
     if re.search('日程|约在|约个|明天|周[一二三四五六日]|复盘|开会|点钟',focus):picks.append('calendar')
     if re.search('进度|交接|完成|%|延期|阻塞',focus):picks.append('progress')
     if lane=='live':
         if re.search('待办|负责|提交|跟进|提醒|安排|决定|风险|决议|落实|确认|需要|交付',focus):picks.insert(0,'actions')
         return list(dict.fromkeys(picks))
-    if any(x['name']=='memory' and not x['count'] for x in trace):picks.insert(0,'history')
+    if lane!='post' and any(x['name']=='memory' and not x['count'] for x in trace):picks.insert(0,'history')
     if any(x['name']=='actions' and x['count'] for x in trace):picks.insert(0,'review')
+    if lane=='manual' and picks and not re.search('任务|待办|事项|承诺|风险|决议|检查|进度|负责|整理|提取|审核|核对|汇总',focus):
+        return picks
     if lane=='post':
         return [x for x in picks if x not in ('memory','history','knowledge')]+['actions','review']
     return picks+['actions','review','memory','transcript']
@@ -161,7 +165,7 @@ def decide(agent,cfg,focus,options,trace):
     choice=json.loads(re.sub(r'^```(?:json)?\s*|\s*```$','',raw.strip()))
     if not isinstance(choice,dict):raise ValueError()
     name=choice.get('tool')
-    if name=='finish' and trace:return '', ''
+    if name=='finish':return '', ''
     if name not in options:raise ValueError()
     query=choice.get('query')
     return name,query if isinstance(query,str) and 2<=len(query)<=80 and query in focus else ''
@@ -187,6 +191,9 @@ def run(agent,rid,live):
         lane=row['lane']
         done={x['name'] for x in trace}
         options={k:v for k,v in tools.allowed(cfg).items() if k not in done}
+        if lane=='post':
+            relevant=set(local_plan(lane,focus,trace))
+            options={k:v for k,v in options.items() if k in relevant}
         mode='本机'
         name=query=''
         if len(trace)<(3 if lane=='live' else 8):
@@ -231,6 +238,9 @@ def run(agent,rid,live):
         row,cfg=check(c,agent,rid)
         if not row:return
         names=list(tools.allowed(cfg))
+        if row['lane']=='post':
+            selected=local_plan('post',context(c,row),[])
+            names=[n for n in names if n in selected]
         if live:
             names=[n for n in local_plan('live',context(c,row),[]) if n in names][:3]
     if not names:

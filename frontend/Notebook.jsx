@@ -29,7 +29,7 @@ function Rich({source,apply}){
   const editor=instance.current=new Editor({element:host.current,extensions:[StarterKit.configure({link:{openOnClick:false}}),MD,TableKit,TaskList,TaskItem.configure({nested:true}),Image],content:source,contentType:'markdown',onUpdate({editor}){apply(editor.getMarkdown())}})
   return ()=>editor.destroy()
  },[])
- const actions=[['粗体','toggleBold'],['斜体','toggleItalic'],['标题','toggleHeading',{level:2}],['列表','toggleBulletList'],['任务','toggleTaskList'],['引用','toggleBlockquote'],['代码块','toggleCodeBlock'],['表格','insertTable',{rows:3,cols:3,withHeaderRow:true}],['加行','addRowAfter'],['加列','addColumnAfter'],['撤销','undo'],['重做','redo']]
+ const actions=[['粗体','toggleBold'],['斜体','toggleItalic'],['标题','toggleHeading',{level:2}],['列表','toggleBulletList'],['任务','toggleTaskList'],['引用','toggleBlockquote'],['代码块','toggleCodeBlock'],['表格','insertTable',{rows:3,cols:3,withHeaderRow:true}],['加行','addRowAfter'],['加列','addColumnAfter'],['删行','deleteRow'],['删列','deleteColumn'],['切换表头','toggleHeaderRow'],['删除表格','deleteTable'],['撤销','undo'],['重做','redo']]
  return <><div className="nbBar">{actions.map(([name,k,opts])=><button key={k} onClick={()=>instance.current.chain().focus()[k](opts).run()}>{name}</button>)}</div><div className="nbRich" ref={host}/></>
 }
 function Assets({text,api}){
@@ -54,6 +54,19 @@ function Assets({text,api}){
 function Board({doc,call,run,info}){
  const [nodes,set]=useState([]),[version,ver]=useState(null),[zoom,scale]=useState(1),[past,history]=useState([]),[next,redo]=useState([])
  const drag=useRef(),svg=useRef()
+ const [wide,expand]=useState(false),[fit,auto]=useState(true)
+ const w=Math.max(240,...nodes.map(n=>n.x+230)),h=Math.max(90,...nodes.map(n=>n.y+80))
+ useEffect(()=>{
+  if(!fit||version===null||!svg.current)return
+  const host=svg.current.parentElement
+  const resize=()=>scale(Math.max(.02,Math.min(1,(host.clientWidth-12)/w,(host.clientHeight-12)/h)))
+  const ro=new ResizeObserver(resize);ro.observe(host);resize()
+  return ()=>ro.disconnect()
+ },[fit,w,h,version,wide])
+ useEffect(()=>{if(!wide)return
+  const esc=e=>{if(e.key==='Escape'){e.preventDefault();expand(false)}}
+  window.addEventListener('keydown',esc,true);return()=>window.removeEventListener('keydown',esc,true)
+ },[wide])
  function layout(){
   const labels=doc.body.split('\n').map(x=>x.replace(/^[-#>*\d. ]+/,'').trim()).filter(Boolean).slice(0,30)
   return [doc.title,...labels].map((label,i)=>({x:i?330+Math.floor((i-1)/10)*300:30,y:i?32+(i-1)%10*92:160,label,parent:i?0:-1}))
@@ -65,18 +78,18 @@ function Board({doc,call,run,info}){
   a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg.current)],{type:'image/svg+xml'}));a.download='画布.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
  }
  if(version===null)return <p>读取画布…</p>
- return <><div className="nbBar"><button onClick={()=>change([...nodes,{x:60,y:40,label:'新节点',parent:0}])}>添加节点</button>
+ return <div className={wide?"boardWide30":""}><div className="nbBar"><button onClick={()=>expand(!wide)}>{wide?"退出放大":"放大画布"}</button><button onClick={()=>auto(true)}>适应窗口</button><button onClick={()=>{auto(false);scale(1)}}>原始大小</button><button onClick={()=>change([...nodes,{x:60,y:40,label:'新节点',parent:0}])}>添加节点</button>
  <button onClick={()=>change(layout())}>从正文排版</button><button onClick={()=>change(nodes.map((n,i)=>({...n,x:20+i*242,y:70+i%2*120,parent:i-1})))}>时间线</button>
  <button disabled={!past.length} onClick={()=>{redo([...next,nodes]);set(past.at(-1));history(past.slice(0,-1))}}>撤销</button>
  <button disabled={!next.length} onClick={()=>{history([...past,nodes]);set(next.at(-1));redo(next.slice(0,-1))}}>重做</button>
- <button onClick={exportFile}>导出 SVG</button><input aria-label="缩放" type="range" min=".4" max="1.5" step=".1" value={zoom} onChange={e=>scale(+e.target.value)}/>
+ <button onClick={exportFile}>导出 SVG</button><input aria-label="缩放" type="range" min=".02" max="2" step=".02" value={zoom} onChange={e=>{auto(false);scale(+e.target.value)}}/>
  <button className="primary" disabled={version===null} onClick={()=>run(async()=>{ver((await call('board',{id:doc.id,value:nodes,version})).version);info('画布已保存')})}>保存画布</button></div>
  <small>拖动节点调整位置，点下方节点编辑文字、选择连线来源。请先保存再关闭。</small>
- <div className="nbViewport"><svg ref={svg} xmlns="http://www.w3.org/2000/svg" width={Math.max(1350,nodes.length*242)*zoom} height={1100*zoom} onPointerMove={e=>{const p=drag.current;if(!p)return;set(old=>old.map((n,i)=>i!==p.i?n:{...n,x:Math.max(0,p.x+(e.clientX-p.s)/zoom),y:Math.min(1030,Math.max(0,p.y+(e.clientY-p.t)/zoom))}))}} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
+ <div className="nbViewport"><svg ref={svg} xmlns="http://www.w3.org/2000/svg" width={w*zoom} height={h*zoom} onDoubleClick={()=>expand(!wide)} onPointerMove={e=>{const p=drag.current;if(!p)return;set(old=>old.map((n,i)=>i!==p.i?n:{...n,x:Math.max(0,p.x+(e.clientX-p.s)/zoom),y:Math.min(1030,Math.max(0,p.y+(e.clientY-p.t)/zoom))}))}} onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
  <g transform={'scale('+zoom+')'}>{nodes.map((n,i)=>{let p=nodes[n.parent];return p&&<path key={i} d={'M'+(p.x+104)+' '+(p.y+30)+' C'+(p.x+280)+' '+(p.y+30)+' '+(n.x-60)+' '+(n.y+30)+' '+(n.x+105)+' '+(n.y+30)} fill="none" stroke="#a78bfa" strokeWidth="2"/>})}
- {nodes.map((n,i)=><g key={i} transform={'translate('+n.x+' '+n.y+')'} onPointerDown={e=>{history([...past.slice(-24),nodes]);redo([]);drag.current={i,x:n.x,y:n.y,s:e.clientX,t:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}}>
+ {nodes.map((n,i)=><g key={i} transform={'translate('+n.x+' '+n.y+')'} onPointerDown={e=>{auto(false);history([...past.slice(-24),nodes]);redo([]);drag.current={i,x:n.x,y:n.y,s:e.clientX,t:e.clientY};e.currentTarget.setPointerCapture(e.pointerId)}}>
  <rect width="210" height="60" rx="12" fill={i?'#31294c':'#7545d6'} stroke="#a78bfa"/><text fill="white" x="12" y="26" fontSize="13">{n.label.slice(0,14)}<tspan x="12" dy="18">{n.label.slice(14,28)}</tspan></text></g>)}</g></svg></div>
- {nodes.map((n,i)=><div className="nbBar" key={i}><input aria-label={'节点 '+i} value={n.label} onChange={e=>change(nodes.map((v,j)=>j===i?{...v,label:e.target.value}:v))}/><select value={n.parent} onChange={e=>change(nodes.map((v,j)=>j===i?{...v,parent:+e.target.value}:v))}><option value={-1}>无连线</option>{nodes.map((p,k)=>k!==i&&<option key={k} value={k}>{p.label.slice(0,10)}</option>)}</select><button onClick={()=>change(nodes.filter((v,j)=>j!==i).map(v=>({...v,parent:v.parent===i?-1:v.parent>i?v.parent-1:v.parent})))}>移除</button></div>)}</>
+ {nodes.map((n,i)=><div className="nbBar" key={i}><input aria-label={'节点 '+i} value={n.label} onChange={e=>change(nodes.map((v,j)=>j===i?{...v,label:e.target.value}:v))}/><select value={n.parent} onChange={e=>change(nodes.map((v,j)=>j===i?{...v,parent:+e.target.value}:v))}><option value={-1}>无连线</option>{nodes.map((p,k)=>k!==i&&<option key={k} value={k}>{p.label.slice(0,10)}</option>)}</select><button onClick={()=>change(nodes.filter((v,j)=>j!==i).map(v=>({...v,parent:v.parent===i?-1:v.parent>i?v.parent-1:v.parent})))}>移除</button></div>)}</div>
 }
 
 

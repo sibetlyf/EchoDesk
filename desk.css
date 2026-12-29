@@ -184,3 +184,21 @@ body,button,input,select,textarea{font-family:"Segoe UI","Microsoft YaHei UI","M
 #config .review30{border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:15px;padding:12px 16px;margin:16px 0;min-width:0}
 .review30 legend{font-weight:650;padding:0 6px}
 .review30:has([name=suggestOnly]:checked) label:not(:has([name=suggestOnly])){opacity:.6}
+
+#toolbar,.meeting-header>.row{flex-wrap:wrap}
+dialog:has(#audit30){width:min(990px,94vw);max-width:94vw}
+#audit30 .tabs30{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--stroke);margin-bottom:14px;gap:4px}
+#audit30 .tabs30 [aria-pressed=true]{background:var(--tint);color:var(--ac)}
+.auditGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;max-height:55vh;overflow:auto;align-items:start}
+.auditGrid article{display:grid;gap:6px;padding:15px;border:1px solid var(--stroke);background:linear-gradient(130deg,var(--tint),var(--panel) 72%);border-radius:16px;overflow-wrap:anywhere}
+.auditGrid article>div{color:var(--sub);white-space:pre-wrap}
+.auditGrid small{color:var(--ac)}
+.auditGrid footer:empty{display:none}
+body.simple30{background:var(--bg)}
+.simple30 .tile11,.simple30 .auditGrid article,.simple30 main article,.simple30 .banner11{background:var(--panel);box-shadow:none;border-radius:8px}
+.simple30 .auditGrid{grid-template-columns:1fr;gap:0}
+.simple30 .auditGrid article{border:0;border-bottom:1px solid var(--stroke);padding:10px;gap:3px}
+.simple30 .tilebody{line-height:1.45}
+@media(prefers-reduced-motion:no-preference){body:not(.simple30) .auditGrid article{animation:probeIn .18s ease-out}}
+
+dialog.bigMap30{width:94vw;max-width:94vw;height:92vh;font-size:1.18em;overflow:auto}

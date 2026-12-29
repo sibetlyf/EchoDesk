@@ -62,6 +62,7 @@ def setup(c):
     create table if not exists reports(mid text primary key references meetings on delete cascade,phase text,body text,stamp text);
     create table if not exists messages(id integer primary key,mid text references meetings on delete cascade,question text,answer text,refs text);
     create table if not exists rooms(mid text primary key references meetings on delete cascade,url text);
+    create table if not exists meeting_chapters(mid text primary key references meetings(id) on delete cascade,stamp text,body text);
     create table if not exists report_plan(mid text primary key references meetings(id) on delete cascade,
       spec text not null,chosen text not null);
     create table if not exists agent_pauses(mid text primary key references meetings on delete cascade);
@@ -358,7 +359,10 @@ class Agent:
                     lines = c.execute(
                         "select * from lines where m=? order by start,id", (mid,)
                     ).fetchall()
-                history,docs,memory=harness.prepare(self,mid,lines,cfg)
+                    import audit_room, reminders
+                    dictionary=audit_room.glossary(c,cfg)
+                corrected=[dict(r,text=reminders.correct(r['text'],dictionary)) for r in lines] if dictionary.strip() else lines
+                history,docs,memory=harness.prepare(self,mid,corrected,cfg)
                 with self.db() as c:
                     if not self.valid(c,mid,stamp,cfg):return
                     briefcase.event(c,mid,'核对来源',f'{len(lines)} 条发言 · {len(history)} 条历史 · {len(docs)} 篇知识 · {len(memory)} 条记忆')
@@ -367,7 +371,7 @@ class Agent:
                 if lines:
                     groups = []
                     group = ""
-                    for line in lines:
+                    for line in (corrected if cfg['provider']=='bundled' else lines):
                         if len(group) > 3000:
                             groups.append(group)
                             group = ""
@@ -398,7 +402,7 @@ class Agent:
             with self.db() as c:
                 c.execute("begin immediate")
                 if self.valid(c,mid,stamp,cfg):
-                    if history and minutes.recall(c,mid,lines)!=history:history=[]
+                    if history and minutes.recall(c,mid,corrected)!=history:history=[]
                     # Store the original layout and ranking only, never provider credentials.
                     chosen=''.join('['+n+']' for n in re.findall(r'\[(\d{1,12})\]',body))
                     spec={k:cfg[k] for k in ('format','template','recall')}

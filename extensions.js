@@ -34,7 +34,8 @@ export function toolbar(page,m,s){
  if(page==='hub')trail=[]
  else if(last&&last!==key&&!returning)trail.push(last)
  last=key;returning=false
- $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
+ document.body.classList.toggle('simple30',localStorage.echoMode==='simple')
+ $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b(document.body.classList.contains('simple30')?'简单':'生动','mode30','','soft')+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
 }
 export function afterPage(page,m,s,markdown){
  if(page==='meeting'&&m){
@@ -196,6 +197,7 @@ export async function extras(a,id,el){
  case 'back11':{
   const [k,v]=(trail.pop()||'hub|').split('|');returning=true;await api.go(k,v);break}
  case 'rail':localStorage.echoRail=document.body.classList.contains('rail')?'0':'1';appearance();break
+ case 'mode30':localStorage.echoMode=document.body.classList.contains('simple30')?'vivid':'simple';toolbar(page,state.meetings.find(m=>m.id===mid));api.notify('已切换到'+(localStorage.echoMode==='simple'?'简单':'生动')+'模式');break
  case 'day11':localStorage.echoDay=document.body.classList.contains('day')?'0':'1';appearance();toolbar(page,state.meetings.find(m=>m.id===mid));break
  case 'appearance':api.popup('外观与字体','<h3>主题</h3>'+b('切换日间 / 夜间','day11')+'<h3>界面字号</h3><div class="row">'+[12,13,14,15,16,18].map(n=>b(n+' px','font11',n)).join('')+'</div>');break
  case 'font11':localStorage.echoSize=id;appearance();toolbar(page,state.meetings.find(m=>m.id===mid));$('dialog').close();break

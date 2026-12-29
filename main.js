@@ -110,6 +110,7 @@ async function api(path,body){
 }
 async function json(path,body){return (await api(path,body)).json()}
 function popup(title,content){
+ dialog.classList.remove('bigMap30')
  dialog.innerHTML='<div class="row between"><h2>'+title+'</h2>'+button('关闭','close','','link')+'</div>'+content+'<p id="message" class="warn" role="status"></p>'
  if(!dialog.open)dialog.showModal()
 }
@@ -309,7 +310,7 @@ function outline18(title,body,editor){
   branches.at(-1).items.push(text)
  }
  if(!branches.length)return notify('写入内容后即可生成导图')
- popup('思维导图','<section class="branchMap"><strong>'+escapeText(title)+'</strong>'+branches.map((b,i)=>'<details '+(i<3?'open':'')+'><summary>'+escapeText(b.name)+'</summary>'+b.items.map(x=>'<p>'+escapeText(x)+'</p>').join('')+'</details>').join('')+'</section>')
+ popup('思维导图',button('放大 / 还原','expandMap30')+(page==='meeting'?button('章节与要点','chapters30'):'')+'<section class="branchMap"><strong>'+escapeText(title)+'</strong>'+branches.map((b,i)=>'<details '+(i<3?'open':'')+'><summary>'+escapeText(b.name)+'</summary>'+b.items.map(x=>'<p>'+escapeText(x)+'</p>').join('')+'</details>').join('')+'</section>')
 }
 function noteConnections(note){
  if(!note)return ''
@@ -447,7 +448,7 @@ function roomPanel(){
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
  (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
- '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('纪要导图','meetingMap18')+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
+ '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('纪要导图','meetingMap18')+button('章节与要点','chapters30')+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
  '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
  '<div class="row" data-pane="private">'+button('摘入收件箱','capture19',mid,'soft')+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
 }
@@ -917,9 +918,9 @@ async function harnessView(op='view',id,extra={}){
  const ref=x=>'<div class="agentRef"><span>'+esc(x.text)+'</span>'+
    (x.note?btn('打开笔记','agentDoc',x.note,'link'):btn('原话 ↗','agentSource',x.mid+':'+x.line,'link')+
     (x.mid===mid&&state.settings.recall&&!pinned.has(Number(x.line))?btn('记住','agentPin',x.line,'link'):''))+'</div>'
- const panel='<div class="agentFlow"><p class="muted">'+(data.model?'深度任务由所选模型规划，会中实时检查在本机执行。':'本机规划 · 在设置的自动化中可启用模型规划。')+'</p>'+
+ const panel='<div class="agentFlow">'+btn('审核记录与长期记忆','audit30','','soft')+'<p class="muted">'+(data.model?'深度任务由所选模型规划，会中实时检查在本机执行。':'本机规划 · 在设置的自动化中可启用模型规划。')+'</p>'+
   '<label>本次目标<input id="agentGoal" maxlength="240" placeholder="例如：回顾上次决定，核对交接和逾期风险"></label>'+
-  '<div class="row">'+btn('执行目标','agentStart','','primary')+btn('查历史与资料','agentQuick','查上次会议、历史记忆和相关文档')+btn('检查任务','agentQuick','检查任务进度与交接、风险、负责人和期限')+'</div>'+
+  '<div class="row">'+btn('执行目标','agentStart','','primary')+btn('查历史与资料','agentQuick','查上次会议、历史记忆和相关文档')+btn('上次未结','agentQuick','查询上次任务和遗留的未完成事项')+btn('检查任务','agentQuick','检查任务进度与交接、风险、负责人和期限')+'</div>'+
   (r?'<div class="row between"><h3>'+esc(kind[r.lane]+' · '+r.goal)+'</h3><span class="tag">'+esc(r.phase)+'</span></div>'+
   (pending?btn('取消执行','agentCancel',r.id,'link'):'')+
   r.steps.map((s,i)=>'<section class="agentStep"><strong>'+esc((i+1)+' · '+s.label)+'</strong> <small>'+esc(s.runtime)+' · '+esc(s.mode)+' · '+s.ms+' ms</small>'+
@@ -947,6 +948,9 @@ async function harnessView(op='view',id,extra={}){
 }
 
 async function act(action,id,b){
+ if(action==='audit30')return auditPanel30()
+ if(action==='auditSettings'){dialog.close();await go('settings');return switchConfig('2')}
+ if(action==='clip30')return clipPanel30()
  if(action==='capture19'){
   if(page==='meeting'){
    const line=state.lines.at(-1),privateText=$('note')?.value.trim()
@@ -959,6 +963,8 @@ async function act(action,id,b){
  }
  if(action==='noteTag'){$('noteFilter').value=id;$('noteList').innerHTML=noteList(id);return}
  if(action==='noteMap18')return outline18($('noteTitle').value,$('note').value)
+ if(action==='chapters30'||action==='enrich30')return chapterPanel30(action==='enrich30')
+ if(action==='expandMap30'){dialog.classList.toggle('bigMap30');return}
  if(action==='meetingMap18')return outline18(current().title,state.reports.find(r=>r.mid===mid)?.body||'')
  if(action==='cue18'||action==='sourceVideo'){
   const [video,at]=String(id).split('|');id=video;delete sessionStorage.echoAt
@@ -1267,3 +1273,85 @@ function resetProbe(e){
 }
 document.addEventListener('input',resetProbe)
 document.addEventListener('change',resetProbe)
+
+async function auditPanel30(op='view',extra={},tab='审核'){
+ const room=mid,seq=++harnessSeq,esc=escapeText
+ popup('Agent 审核记录','<div id="audit30">正在核对本场来源…</div>')
+ const root=$('audit30')
+ try{
+  const data=await json('audit/'+room,{op,...extra})
+  if(!root.isConnected||!dialog.open||seq!==harnessSeq||room!==mid)return
+  const local=(title,act,id='')=>'<button type="button" class="link" data-review="'+act+'" value="'+esc(id)+'">'+esc(title)+'</button>'
+  const time=x=>button(new Date(Math.max(0,x.start||0)/16).toISOString().slice(11,19),'agentSource',(x.m||room)+':'+x.id,'link')
+  const card=(kind,title,detail,actions='')=>'<article><small>'+esc(kind)+'</small><strong>'+esc(title)+'</strong><div>'+esc(detail)+'</div><footer>'+actions+'</footer></article>'
+  const policy=state.settings
+  const sections={
+   '审核':data.cards.map(x=>card(x.kind,x.label,x.value,time({...x,id:x.line})+
+    (x.kind==='自动确认'?local('撤销确认','undoAuto',x.id):x.kind==='日程'&&x.event?local('移出日历','hide',x.id):x.note?button('打开笔记','agentDoc',x.note,'link'):button('核对','signal',x.id,'link')))),
+   '事项':data.items.map(x=>card(x.kind+' · '+x.state,x.text,[x.owner,x.due].filter(Boolean).join(' · '),time(x))),
+   '召回':[...data.history.map(x=>card('历史会议',x.title,x.text,time(x))),
+    ...data.docs.map(x=>card('相关知识',x.title,x.excerpt,button('打开笔记','agentDoc',x.id,'link'))),
+    ...data.tasks.map(x=>card('此前任务 · '+x.state,x.title,x.text,button('回到原话','agentSource',x.m+':'+x.id,'link'))),
+    ...data.prior.map(x=>card('最近整理 · '+x.phase,current().title,x.body))],
+   '记忆':data.memory.map((x,i)=>card(x.m===room?'本场记住的原话':'跨会议记忆',x.title,x.text,time(x)+local('取消记忆','forget',i))),
+   '术语':data.fixes.map(x=>card('原话保留',x.corrected,x.text,time(x))),
+   '执行历史':data.log.map(x=>card(x.created,x.step,x.detail))
+  }
+  root.innerHTML='<div class="row"><strong>'+(!policy.agent||state.paused?'已暂停':policy.suggestOnly?'仅建议':'自动审核')+'</strong>'+button('审核设置','auditSettings','','link')+local('重新审核','review')+local('重新分析','again')+button('自主规划','agentFlow','','soft')+'</div><p role="status">'+esc(data.message||'重新审核沿用已有提取结果。重新分析会按当前模型重新整理。')+'</p><div class="tabs30">'+Object.keys(sections).map(k=>local(k+' '+sections[k].length,'tab',k)).join('')+'</div><div class="auditGrid"></div>'
+  const render=k=>{
+   tab=k
+   root.querySelectorAll('.tabs30 button').forEach(b=>b.setAttribute('aria-pressed',String(b.value===k)))
+   root.querySelector('.auditGrid').innerHTML=sections[k].join('')||'<p>'+esc(({记忆:'在自主任务的原话旁点「记住」，后续会议即可召回。',术语:'在知识笔记单独写一行「术语：误识别词=规范词」，命中后在此核对。',召回:'开启历史关联后，重新分析有相关资料的会议。'})[k]||'当前没有记录')+'</p>'
+  }
+  render(tab)
+  root.onclick=async e=>{
+   const b=e.target.closest('[data-review]');if(!b)return
+   const a=b.dataset.review,v=b.value
+   if(a==='tab')return render(v)
+   b.disabled=true
+   try{
+    if(a==='again'){if(confirm('按当前模型重新整理纪要？')){await act('runAgent');dialog.close();notify('已提交整理')}return}
+    if(a==='review')await auditPanel30(a,{},tab)
+    else if(a==='forget'){const x=data.memory[Number(v)];await auditPanel30(a,{source:x.m,line:x.id},tab)}
+    else{await json('signals/'+v,{op:a});await auditPanel30('view',{},tab)}
+    await refresh()
+   }catch(err){notify(err.message)}finally{b.disabled=false}
+  }
+ }catch(err){if(root.isConnected)root.textContent=err.message}
+}
+
+function clipPanel30(){
+ const room=mid
+ popup('音频片段','<p>选择 90 秒内的 WAV 或 FLAC，最多 40 MB。'+(state.settings.cloudAudio?'试转写会发送到已配置的云端。':'使用会议本地模型。')+'</p><input id="clipFile30" type="file" accept=".wav,.flac"><button id="try30">试转写</button><p role="status" id="clipStatus30"></p><label>发言人<input id="who30" maxlength="12"></label><label>核对文字<textarea rows="6" id="clipText30"></textarea></label><button class="primary" disabled id="write30">加入逐字稿</button>')
+ const file=$('clipFile30'),out=$('clipStatus30'),text=$('clipText30'),run=$('try30'),write=$('write30'),who=$('who30')
+ file.onchange=()=>{write.disabled=true;text.value='';out.textContent=''}
+ run.onclick=async()=>{
+  const f=file.files[0]
+  if(!f||f.size>40*1024*1024)return out.textContent='请选择 40 MB 内的音频'
+  const form=new FormData()
+  for(const [k,v] of Object.entries({file:f,mode:'meeting',model:state.settings.asr,language:state.settings.language}))form.append(k,v)
+  run.disabled=file.disabled=write.disabled=true;out.textContent='正在识别…'
+  try{const r=await json('models/asr/preview',form);text.value=r.text;write.disabled=!r.text.trim();out.textContent=r.text?r.source+' · '+r.seconds+' 秒音频 · 耗时 '+r.elapsed+' 秒':'没有识别出发言'}
+  catch(e){out.textContent=e.message}finally{run.disabled=file.disabled=false}
+ }
+ write.onclick=async()=>{
+  if(!text.value.trim()||mid!==room)return
+  write.disabled=true
+  try{await json('room/'+room+'/line',{text:(who.value.trim()?who.value.trim()+'：':'')+text.value.trim().replace(/[\r\n]+/g,' ')});dialog.close();await refresh()}
+  catch(e){out.textContent=e.message;write.disabled=false}
+ }
+}
+
+async function chapterPanel30(generate){
+ const id=mid
+ popup('章节与要点','<p id="chapterWait30">'+(generate?'正在逐段分析，完成后保存…':'正在索引原话…')+'</p>')
+ const wait=$('chapterWait30')
+ try{
+  const d=await json('chapters',{kind:'meeting',id,generate})
+  if(!wait.isConnected||!dialog.open||id!==mid)return
+  const point=x=>{const [line,t]=d.sources[x.index];return '<p>'+button(new Date(t*1000).toISOString().slice(11,19),'agentSource',mid+':'+line,'link')+escapeText(x.text)+'</p>'}
+  popup('章节与要点',button('放大 / 还原','expandMap30')+button('用当前模型重新生成','enrich30','','soft')+
+   '<section class="branchMap"><small>'+(d.model?'模型整理 · 请核对原话':'本地摘录 · 点击时间核对')+'</small><p>'+escapeText(d.overview)+'</p><strong>核心要点</strong>'+
+   d.highlights.map(point).join('')+(d.decisions.length?'<strong>决策原句 · 请核对</strong>'+d.decisions.map(point).join(''):'')+d.chapters.map((ch,i)=>'<details '+(!i?'open':'')+'><summary>'+escapeText(ch.title)+' · '+ch.points.length+'</summary>'+ch.points.map(point).join('')+'</details>').join('')+'</section>')
+ }catch(e){wait.textContent=e.message}
+}

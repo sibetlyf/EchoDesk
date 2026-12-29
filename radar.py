@@ -150,8 +150,24 @@ def approve_change(c,key,due):
     c.execute("insert into ops(mid,kind,summary) select mid,'日程变更',? from signal_cards where id=?",
               (row['original_title']+' · '+row['original_due']+' → '+('已取消' if row['operation']=='cancel' else stamp),key))
 
-def route(c,mid,line,speaker,text,allow_event=False,now=None):
-    cfg=engine.settings(c)
+def confirm_tasks(c,cfg,mid,line,speaker,text):
+    count=0
+    # Only confirm explicit, attributable first-person commitments from this line.
+    if (cfg.get('autoTasks') and speaker and not speaker.startswith(('未识别','发言人','说话人'))
+        and not UNCERTAIN.search(text) and not re.search('；|;|但是|除非|假如|不|没|别|转交|代为|他说|她说|撤回|取消|假设|引述|引用|[“”"]',text)
+        and re.match(r'^\s*(?:(?:今天|明天|后天|本周|下周|周[一二三四五六日])[,， ]*)?我(?:来负责|负责|承诺)',text)):
+        for task in c.execute("""select * from items where line=? and kind='待办' and state='待核对'
+                and owner=? and length(text) between 6 and 150 and id not in (select * from human_items)""",(line,speaker)):
+            if not c.execute("select 1 from items where id<>? and text=? and state!='已忽略'",(task['id'],task['text'])).fetchone():
+                c.execute("update items set state='已确认' where id=?",(task['id'],))
+                c.execute("""insert or ignore into signal_cards(mid,line,kind,label,value,target)
+                    values(?,?,'自动确认',?,'本人明确承诺 · 可撤销',?)""",(mid,line,task['text'],task['id']))
+                count+=1
+    return count
+
+
+def route(c,mid,line,speaker,text,allow_event=False,now=None,cfg=None):
+    cfg=cfg or engine.settings(c)
     if not cfg.get('agent') or c.execute('select 1 from agent_pauses where mid=?',(mid,)).fetchone():return
     now=now or datetime.now()
     allow_event=allow_event and not cfg['suggestOnly']
@@ -162,15 +178,7 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None):
     if cfg['knowledge'] and cfg['recall'] and re.search(r'上次|之前|文档|资料|方案|文件|表格|附件|清单|报告|纪要|《|PPT|Excel|Word',text,re.I):
         for match in passages.find(c,text,mid,2,live=True):
             card('资料',match['title'],match['excerpt'] or '打开原文',note=match['id'])
-    # Only confirm explicit, attributable first-person commitments from this line.
-    if (allow_event and cfg.get('autoTasks') and speaker and not speaker.startswith(('未识别','发言人','说话人'))
-        and not UNCERTAIN.search(text) and not re.search('；|;|但是|除非|假如|不|没|别|转交|代为|他说|她说|撤回|取消|假设|引述|引用|[“”"]',text)
-        and re.match(r'^\s*(?:(?:今天|明天|后天|本周|下周|周[一二三四五六日])[,， ]*)?我(?:来负责|负责|承诺)',text)):
-        for task in c.execute("""select * from items where line=? and kind='待办' and state='待核对'
-                and owner=? and length(text) between 6 and 150 and id not in (select * from human_items)""",(line,speaker)):
-            if not c.execute("select 1 from items where id<>? and text=? and state!='已忽略'",(task['id'],task['text'])).fetchone():
-                c.execute("update items set state='已确认' where id=?",(task['id'],))
-                card('自动确认',task['text'],'本人明确承诺 · 可在工作台改回待核对',target=task['id'])
+    if allow_event:confirm_tasks(c,cfg,mid,line,speaker,text)
     for phrase in re.split('[。；;！\n]',text):
         if not phrase:continue
         changed=agenda_change(c,mid,line,phrase,now)

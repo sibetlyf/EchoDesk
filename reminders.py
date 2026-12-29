@@ -35,11 +35,18 @@ def parse(text):
         if not p or NO.match(p) or p in ('办','做','以下事项','这几件事','处理','办三件事'):continue
         if (p,when) not in result:result.append((p,when))
     return result
-def correct(text,dictionary):
+from functools import lru_cache
+
+@lru_cache(maxsize=8)
+def compiled(dictionary):
     rules={}
     for line in dictionary.splitlines():
         key,sep,val=line.partition('=')
         if sep and key.strip() and val.strip():rules[key.strip()]=val.strip()
-    if not rules:return text
+    if not rules:return None,{}
     pattern='|'.join(re.escape(k) for k in sorted(rules,key=len,reverse=True))
-    return re.sub(pattern,lambda m:rules[m[0]],text)
+    return re.compile(pattern),rules
+
+def correct(text,dictionary):
+    pattern,rules=compiled(dictionary)
+    return pattern.sub(lambda m:rules[m[0]],text) if pattern else text

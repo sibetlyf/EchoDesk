@@ -167,3 +167,16 @@ def questions(c,mid,q):
     return [line_ref(r) for r in c.execute("""select l.m,l.id as line,
         j.phase||' · '||l.text as text from lines l join live_jobs j on l.id=j.line
         where l.m=? order by l.start desc limit 5""",(mid,))]
+
+
+@tool('open_tasks','历史未结事项','recall')
+def open_tasks(c,mid,q):
+    rows=c.execute("""select l.m,l.id as line,i.text,i.owner,i.due,m.title from items i
+        join lines l on l.id=i.line join meetings m on m.id=l.m
+        where m.status='已整理' and m.rowid<(select rowid from meetings where id=?)
+        and i.kind='待办' and i.state in ('待核对','已确认') order by i.id desc limit 500""",(mid,))
+    scored=[]
+    for r in rows:
+        score=rank(q,r['title']+' '+r['text']+' '+r['owner'])
+        if score:scored.append((score,line_ref(r,' · '.join(filter(None,[r['title'],r['text'],r['owner'],r['due']])))))
+    return [ref for _,ref in sorted(scored,key=lambda pair:-pair[0])[:6]]

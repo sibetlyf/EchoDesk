@@ -145,6 +145,7 @@ export default function VideoNotes({state,api,openSaved}){
  const chapter=digest.chapters.filter(x=>x.index<=active).at(-1)
  return <div className="videoNotes">
  <div className="vbar"><Clapperboard size={20}/><strong>视频笔记</strong>
+ {id!=='demo'&&<button disabled={busy} onClick={()=>run(async()=>{S('正在生成摘要、章节与导图…');const digest=await api('chapters',{kind:'video',id,generate:true});D({...doc,digest});S('已保存，点击时间可核对原文')})}>模型整理</button>}
  <select aria-label="视频库" value={id} disabled={busy} onChange={e=>{const key=e.target.value;run(async()=>reset(key==='demo'?demo:await call('read',key)))}}>
  <option value="demo">示例 · 回声宣传片</option>{list.map(x=><option key={x.id} value={x.id}>{x.pinned?'★ ':''}{x.title}</option>)}</select>
  {id!=='demo'&&<><button title="置顶或取消置顶" onClick={()=>run(async()=>L(await call('pin',id)))}><Pin size={15} fill={list.find(x=>x.id===id)?.pinned?'currentColor':'none'}/></button>
@@ -153,9 +154,9 @@ export default function VideoNotes({state,api,openSaved}){
  <div className="vcols"><div><small>{doc.source}　/　{rows.length} 条记录</small><h1>{doc.title}</h1>
  <div className="vtabs">{tabs.map(([label,Icon],i)=><button key={i} aria-pressed={tab===i} onClick={()=>{T(i);P(0);if(i===2)requestAnimationFrame(()=>search.current?.focus())}}><Icon size={17}/>{label}<small>{[rows.length,digest.highlights.length,'/',speakers.length,digest.chapters.length][i]}</small></button>)}</div>
  <div className="vpanel">
-  {tab===4?<section className="branchMap"><strong>{doc.title}</strong>
+  {tab===4?<section className="branchMap"><div className="row"><button onClick={e=>e.currentTarget.closest('section').classList.toggle('fullMap30')}>放大 / 还原</button>{[true,false].map(open=><button key={String(open)} onClick={e=>e.currentTarget.closest('section').querySelectorAll('details').forEach(d=>d.open=open)}>{open?'全部展开':'全部折叠'}</button>)}</div><strong>{doc.title}</strong>
  {digest.chapters.map((c,i)=><details key={i} open={i===0}><summary>{time(rows[c.index].start)}　{c.title}</summary>
- <button onClick={()=>C([...new Set([...selected,...c.points.map(x=>x.index)])])}>摘录分支</button>{c.points.map(point)}</details>)}</section>:tab===1?<><h3>核心要点 <small>本地摘录 · 点击时间核对</small></h3>{digest.highlights.length?digest.highlights.map(point):<p>暂无可提取的要点，请查看字幕。</p>}
+ <button onClick={()=>C([...new Set([...selected,...c.points.map(x=>x.index)])])}>摘录分支</button>{c.points.map(point)}</details>)}</section>:tab===1?<>{digest.model&&<p>{digest.overview}</p>}<h3>核心要点 <small>{digest.model?'模型整理':'本地摘录'} · 点击时间核对</small></h3>{digest.highlights.length?digest.highlights.map(point):<p>暂无可提取的要点，请查看字幕。</p>}
  {!!digest.decisions.length&&<><h3>决策原句 · 请核对</h3>{digest.decisions.map(point)}</>}
  <h3>分段笔记</h3>{digest.chapters.map((c,i)=><details key={id+i} open={i===0}><summary><ChevronRight size={15}/> {time(rows[c.index].start)}　{c.title}</summary>
  <button onClick={()=>C([...new Set([...selected,...c.points.map(x=>x.index)])])}>摘录本节要点</button>{c.points.map(point)}</details>)}</>:<>
