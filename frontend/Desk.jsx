@@ -26,7 +26,56 @@ const date=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(v=>String(v).padS
 const button=(a,l,Icon,id='',cls='')=><button data-action={a} data-id={id} className={cls}>{Icon&&<Icon/>}{l}</button>
 const run=(id,name,Icon,fn)=><button title={name} aria-label={name} key={id} onClick={fn}><Icon/></button>
 const escMD=s=>DOMPurify.sanitize(marked.parse(s||'',{breaks:true}),{ALLOWED_TAGS:['table','thead','tbody','tr','th','td','p','ul','li','ol','strong','del','em','h1','h2','h3','h4','h5','h6','code','pre','blockquote','br'],ALLOWED_ATTR:[]})
-export function Markdown({text}){return <div className="mdEcho" dangerouslySetInnerHTML={{__html:escMD(text)}}/>}
+// Only meeting reports have an active transcript. Keep exported Markdown intact.
+function reportHTML(text){
+ const template=document.createElement('template')
+ template.innerHTML=escMD(text)
+ const walker=document.createTreeWalker(template.content,NodeFilter.SHOW_TEXT)
+ const nodes=[]
+ while(walker.nextNode())nodes.push(walker.currentNode)
+ for(const node of nodes){
+  if(node.parentElement?.closest('code,pre'))continue
+  const value=node.textContent
+  let cursor=0
+  const fragment=document.createDocumentFragment()
+  for(const match of value.matchAll(/\[\d{1,12}\](?:[ \t]*\[\d{1,12}\])*/g)){
+   fragment.append(value.slice(cursor,match.index))
+   const ids=match[0].match(/\d+/g)
+   const refs=document.createElement('span')
+   refs.className='claimRefs'
+   for(const id of ids){
+    const link=document.createElement('button')
+    link.type='button'
+    link.dataset.action='locate'
+    link.dataset.id=id
+    link.textContent='['+id+']'
+    link.title='定位到发言 '+id
+    refs.append(link)
+   }
+   if(ids.length>2){
+    const group=document.createElement('span')
+    group.className='claimGroup'
+    const label=document.createElement('button')
+    label.type='button'
+    label.setAttribute('aria-expanded','false')
+    label.textContent=ids.length+' 处原文'
+    group.append(label,refs)
+    fragment.append(group)
+   }else fragment.append(refs)
+   cursor=match.index+match[0].length
+  }
+  if(cursor){fragment.append(value.slice(cursor));node.replaceWith(fragment)}
+ }
+ return template.innerHTML
+}
+export function Markdown({text,report=false}){
+ const html=React.useMemo(()=>report?reportHTML(text):escMD(text),[text,report])
+ function expand(e){
+  const button=e.target.closest('.claimGroup > button')
+  if(button)button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'))
+ }
+ return <div className="mdEcho" onClick={report?expand:undefined} dangerouslySetInnerHTML={{__html:html}}/>
+}
 function Agenda({calendar}) {
  const now=new Date(),[selected,pick]=useState(date(now)),dates=Array.from({length:7},(_,i)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-(now.getDay()+6)%7+i))
  const list=(calendar?.events||[]).filter(e=>e.state!=='已取消'&&e.due.startsWith(selected)).sort((a,b)=>a.due.localeCompare(b.due))

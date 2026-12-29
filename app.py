@@ -2035,7 +2035,7 @@ def schedule_loop():
             if native_core.lib is not None:
                 # No SQLite write lock for an empty calendar or a future event.
                 with db() as c:
-                    due = c.execute("select min(due) from calendar where state='已计划'").fetchone()[0]
+                    due = radar.next_wakeup(c)
                 if not due:
                     return 4000
                 if due > now.isoformat(timespec='seconds'):
@@ -2043,6 +2043,7 @@ def schedule_loop():
                         return max(450, min(4000, int((datetime.fromisoformat(due)-now).total_seconds()*1000)))
                     except (ValueError, TypeError):
                         pass
+            radar.remind(db, watch.notify, now)
             tick(db, webbrowser.open, now, dispatch_join)
         except Exception:
             app.logger.exception("日程检查失败")

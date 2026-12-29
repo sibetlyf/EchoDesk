@@ -115,7 +115,7 @@ def batch(agent, mid=None, expected=None):
             if c.execute("delete from semantic_queue where line=? and token=?",(key,token)).rowcount and c.execute(
                 "select 1 from lines where id=? and m=? and speaker=? and text=?",(key,mid,speaker,text)).fetchone():
                 valid[key]=text[:600]
-        if valid:
+        if valid and not c.execute("select 1 from reports where mid=? and phase='整理中'",(mid,)).fetchone():
             try:
                 apply(c,mid,valid,raw)
             except (ValueError,RecursionError):

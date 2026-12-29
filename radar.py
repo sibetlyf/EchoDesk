@@ -55,6 +55,8 @@ def schema(c):
         unique(line,kind,label));
     create index if not exists signals_by_meeting on signal_cards(mid,id);
     create index if not exists signals_by_task on signal_cards(target,id);
+    create table if not exists event_alerts(
+        event integer primary key references calendar on delete cascade, due text not null);
     create table if not exists event_origin(event integer primary key references calendar on delete cascade,
         mid text references meetings on delete cascade, line integer references lines on delete set null);
     create table if not exists schedule_change(
@@ -197,7 +199,7 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None,cfg=None):
             conflict=c.execute("select id from calendar where state in ('已计划','会议提及') and abs(strftime('%s',due)-strftime('%s',?))<1800 limit 1",(due,)).fetchone() if due else None
             if previous and previous['due']==due and previous['title']==title and previous['state']=='会议提及' and not UNCERTAIN.search(phrase):
                 card('日程',previous['title'],due,event=previous['id']);continue
-            if not due or UNCERTAIN.search(phrase) or not cfg['agendaCapture'] or not allow_event:
+            if not due or NO_EVENT.search(phrase) or UNCERTAIN.search(phrase) or not cfg['agendaCapture'] or not allow_event:
                 card('日程建议',title if '（会议号 ' in title else phrase,due or '');continue
             if previous or conflict:
                 card('日程冲突',title if '（会议号 ' in title else phrase,due);continue
@@ -228,3 +230,62 @@ def cards(c,mid,key=None):
         left join task_changes t on t.card=s.id left join calendar e on e.id=s.event left join library b on b.nid=s.note
         where (?='' or s.mid=?) and (? is null or s.id=?) and s.hidden=0 and (s.kind!='资料' or (? and b.nid is not null))
         and (s.kind!='日程' or e.state='会议提及') order by (select rowid from meetings where id=s.mid) desc,l.start desc,l.id desc,s.id desc limit 40""",(mid,mid,key,key,cfg['knowledge'] and cfg['recall']))]
+
+def next_wakeup(c):
+    if not c.execute("select 1 from calendar where state='会议提及' limit 1").fetchone():
+        return c.execute("select min(due) from calendar where state='已计划'").fetchone()[0]
+    return c.execute("""select min(due) from calendar e where state='已计划' or
+        (state='会议提及' and exists(select 1 from event_origin o where o.event=e.id)
+        and not exists(select 1 from event_alerts a where a.event=e.id and a.due=e.due))""").fetchone()[0]
+
+
+def remind(db, notify, now):
+    with db() as c:
+        if not c.execute("select 1 from calendar where state='会议提及' and due<=? limit 1",
+                         (now.isoformat(timespec='seconds'),)).fetchone():
+            return
+        event=c.execute("""select e.* from calendar e join event_origin o on o.event=e.id
+            where e.state='会议提及' and e.due<=? and not exists
+            (select 1 from event_alerts a where a.event=e.id and a.due=e.due)
+            order by e.due desc limit 1""",(now.isoformat(timespec='seconds'),)).fetchone()
+        if not event:
+            return
+        if event['due'] >= (now-timedelta(minutes=10)).isoformat(timespec='seconds'):
+            notify('日程提醒 · '+event['due'][11:16]+' '+event['title'])
+        c.execute('insert or replace into event_alerts values(?,?)',(event['id'],event['due']))
+
+
+NO_EVENT=re.compile('不用|无需|别提醒|举例|假设|比如|假如|不参加|并非|不要|不必|不去|已结束|不需要')
+
+def model_event(c,mid,item,cfg,base,now):
+    """Validate the original appointment separately. Never execute a URL."""
+    if cfg['suggestOnly'] or not cfg['agendaCapture'] or not cfg['agent']:
+        return
+    key=item['refs'][0]
+    row=c.execute('select text from lines where id=? and m=?',(key,mid)).fetchone()
+    if not row or not EVENT.search(row[0]) or UNCERTAIN.search(row[0]) or NO_EVENT.search(row[0]):
+        return
+    phrase=row[0]
+    stamp=when(phrase,base)
+    if not stamp or stamp!=when(item['due'],base) or stamp<=now.isoformat(timespec='seconds'):
+        return
+    if c.execute("""select 1 from event_origin where mid=? and line=?
+        union all select 1 from signal_cards where mid=? and line=? and hidden=1 and kind like '日程%'
+        union all select 1 from calendar where state in ('已计划','会议提及','已取消')
+        and abs(strftime('%s',due)-strftime('%s',?))<1800""",(mid,key,mid,key,stamp)).fetchone():
+        return
+    for later, in c.execute("select text from lines where m=? and id>? order by start,id",(mid,key)):
+        if re.search('取消|改期|改到|延期',later):
+            day=DATE.search(later) or re.search('下周|下个月|下月',later)
+            if day and day[0]!=DATE.search(phrase)[0] and not re.search('改到|延期|改期',later):
+                continue
+            return
+    title=item['title']
+    if any(n not in phrase for n in re.findall(r'\d+',title)):
+        return
+    event=c.execute("""insert into calendar(title,due,url,state,auto,mid)
+        values(?,?,'','会议提及',0,?)""",(title,stamp,mid)).lastrowid
+    c.execute('insert into event_origin values(?,?,?)',(event,mid,key))
+    c.execute("delete from signal_cards where mid=? and line=? and kind='日程建议' and hidden=0",(mid,key))
+    c.execute("insert or ignore into signal_cards(mid,line,kind,label,value,event) values(?,?,'日程',?,?,?)",
+              (mid,key,title,stamp,event))

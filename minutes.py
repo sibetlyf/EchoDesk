@@ -164,15 +164,23 @@ def assemble(c,mid,lines,cfg,draft,history):
     actions=assignments(c,mid,cfg.get('recall',True))
     total_actions=len(actions)
     ids={x['id']:x for x in lines}
+    analysis=cfg.get('analysis',[])
+    claims={e['refs'][0]:e['title'] for e in analysis if e['kind']!='要点'}
+    points=[e for e in analysis if e['kind']=='要点']
     saved=cfg.get('summaries',{})
     prose=editorial.summaries(draft or '',lines)
     if saved:
         prose.update(editorial.summaries('\n'.join(f'[{i}] {v}' for i,v in saved.items()),lines))
     def summary(i):
-        return prose.get(str(i)) or editorial.written(ids[i]['text'])
+        return claims.get(i) or prose.get(str(i)) or editorial.written(ids[i]['text'])
     edited={t['id'] for t in tasks if t['edited']}
     for item in actions:
         if item['id'] in edited or item['line'] not in ids:continue
+        if analysis:
+            for e in analysis:
+                if e['kind']=='待办' and item['line']==e['refs'][0] and item['text']==e['title']:
+                    item['refs']=e['refs']
+            continue
         if editorial.filler_owner(item['owner']):item['owner']=''
         original=ids[item['line']]['text']
         reminders=editorial.parse(original)
@@ -187,7 +195,7 @@ def assemble(c,mid,lines,cfg,draft,history):
     _,stale=digest.timeline(texts)
     # Respect explicit human overrides. Suppress obsolete auto-drafts before applying limits.
     tasks=focus_items.select(t for t in tasks if t['ref'] in ids and (
-        t['kind']!='决议' or t['edited'] or t['state']=='已确认' or
+        t['kind']!='决议' or t['edited'] or any(e['kind']=='决议' and e['refs'][0]==t['ref'] for e in analysis) or t['state']=='已确认' or
         (index[t['ref']] not in stale and digest.decision_state(t['text'])=='confirmed')))
     actions=focus_items.select(actions)
     def overflow():
@@ -213,7 +221,7 @@ def assemble(c,mid,lines,cfg,draft,history):
         return ' '.join((text or '').splitlines())
     def cells(values):
         return '| '+' | '.join(plain(v or '待确认').replace('|',r'\|') for v in values)+' |'
-    def render(title,refs,task_section=False):
+    def render(title,refs,task_section=False,point_text=None):
         spec=sections.get(title,'')
         layout=table_layout(spec)
         if not layout and '表格' not in spec:return None
@@ -224,7 +232,7 @@ def assemble(c,mid,lines,cfg,draft,history):
         for ref in refs:
             linked=attributed.get(ref,[])
             item=dict(linked[0]) if len(linked)==1 else dict(owner='',due='',state='')
-            item.update(ref=ref,text=summary(ref),progress=progress(ids[ref]['text']))
+            item.update(ref=ref,text=next(point_text) if point_text else summary(ref),progress=progress(ids[ref]['text']))
             # Attribute each progress statement as of its own timeline position.
             for change in changes.get(item.get('id'),[]):
                 if (ids[ref]['start'],ref)<(change['start'],change['id']):
@@ -250,6 +258,8 @@ def assemble(c,mid,lines,cfg,draft,history):
         return '\n'.join(lines)
     def quote(i):
         l=ids[i];selected.add(i)
+        if i in claims:
+            return f"- [{i}] {plain(claims[i])}"
         return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(summary(i))}"
     def history_block(title):
         if not history:return '未找到相关历史。'
@@ -292,6 +302,15 @@ def assemble(c,mid,lines,cfg,draft,history):
             selected.update(i for r in actions for i in r['refs'] if i in ids)
             return (render(title,[],task_section=True) or table(c,mid,actions).split('来源快照\n\n')[-1] or '暂无有据可查的待办。')+overflow()
         else:
+            if points and re.search(r'重点|要点|内容|摘要|概述|议题|背景|讨论|总结',title):
+                output=[]
+                for e in points:
+                    refs=e['refs']
+                    selected.update(refs)
+                    output.append('- '+' '.join(f'[{i}]' for i in refs)+' '+plain(e['title']))
+                if title not in sections or not (table_layout(sections[title]) or '表格' in sections[title]):
+                    return '\n'.join(output)
+                return render(title,[e['refs'][0] for e in points],point_text=iter(e['title'] for e in points))
             votes=[index[i] for i in proposed if i in index]
             noise={n for n,t in enumerate(texts) if not editorial.useful(t)}
             highlights=[all_ids[i] for i in digest.highlights(texts,10 if len(texts)>=40 else 6,votes,noise)]
@@ -319,5 +338,5 @@ def assemble(c,mid,lines,cfg,draft,history):
         body+='\n\n**历史参考 · 非本场决议**\n\n'+references(history).replace('\n','\n\n')
     audit={'headings':titles,'taskCount':total_actions,'shownTasks':len(actions),'progressCount':sum(bool(r['progress']) for r in actions),'total':len(lines),'quoted':sorted(selected),'badRefs':len(set(proposed)-set(ids)),
            'unresolved':sum(t['kind']=='待办' and not(t['owner'] and t['due']) for t in tasks),
-           'history':len(history),'mode':'本地整理' if not draft else '模型选句 · 本地核验'}
+           'history':len(history),'mode':'模型语义整理' if analysis else '本地整理' if not draft else '模型选句 · 本地核验'}
     return body,audit

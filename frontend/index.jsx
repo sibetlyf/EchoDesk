@@ -76,7 +76,7 @@ export function partialView(partial){mount('partial',<Partial partial={partial}/
 
 export function markdown(id,text){
  if(!document.getElementById(id))return
- mount(id,<Markdown text={text}/>)
+ mount(id,<Markdown text={text} report={id==='summary11'}/>)
 }
 
 import {MessageProcessor} from '@a2ui/web_core'

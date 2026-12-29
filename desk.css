@@ -229,3 +229,10 @@ body{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;line-height:1
 .media30 small{color:var(--ac)}.media30 span{color:var(--sub);font-weight:400}
 .simple30 .media30{grid-template-columns:1fr;gap:4px}.simple30 .media30 button{padding:10px 14px;grid-template-columns:9em minmax(0,1fr)}.simple30 .media30 span{display:none}
 @media(prefers-reduced-motion:no-preference){.media30 button,.plugins30 article{animation:enter22 .22s ease-out;transition:background .18s,border-color .18s}.media30 button:hover{border-color:var(--ac);background:var(--hover)}dialog[open]>.row,.nbDialog[open] .nbBar{animation:old25 .18s ease-out}#reactPage>.home11{animation:enter .25s ease-out}}
+
+.mdEcho .claimGroup,.mdEcho .claimRefs{display:inline;vertical-align:baseline}
+.mdEcho .claimGroup>button,.mdEcho .claimRefs>button{display:inline-block;font:inherit;font-size:.86em;line-height:1.6;cursor:pointer;color:inherit;background:color-mix(in srgb,#9662ed 15%,transparent);border:0;border-radius:5px;margin:1px 3px 1px 0;padding:0 5px;min-height:0}
+.mdEcho .claimGroup>button::after{content:' ＋'}
+.mdEcho .claimGroup>button[aria-expanded=true]::after{content:' −'}
+.mdEcho .claimGroup>button:hover,.mdEcho .claimRefs>button:hover{background:color-mix(in srgb,#9662ed 32%,transparent)}
+.mdEcho .claimGroup>button[aria-expanded=false]+.claimRefs{display:none}
