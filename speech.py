@@ -1,5 +1,6 @@
 import threading
 import model_store
+import native_core
 import functools
 
 from runtime_paths import ROOT
@@ -68,6 +69,9 @@ def downmix(samples):
         return samples[:,0]
     if not len(samples):
         return np.empty(0,dtype='float32')
+    fast = native_core.mix(samples)
+    if fast is not None:
+        return fast
     energy=np.mean(np.square(samples,dtype='float32'),axis=0)
     active=energy>0
     if not active.any():

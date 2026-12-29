@@ -124,3 +124,5 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - [Python-SoXR 1.2.0](https://github.com/dofuuz/python-soxr) 及 libsoxr，LGPL。可替换的动态模块，许可见安装目录 _internal/soxr-licenses。NoteGen 图表扩展从市场按需安装，未打包分发扩展资源。
+
+- Rust 原生模块使用 [windows-rs 0.58](https://github.com/microsoft/windows-rs/tree/0.58.0) 的 WASAPI 与 COM 绑定。MIT 许可文件位于 native/windows-LICENSE.txt，随安装包分发。

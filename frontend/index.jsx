@@ -1,12 +1,8 @@
-import {useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
-import {AudioLines, BookOpen, LayoutGrid, NotebookPen, Search, CalendarDays, Fingerprint, Settings2, Pin, ArrowUpRight, Mic, Upload, CalendarPlus, Video, Pause, Play, Square, CircleCheck, ChevronRight, ListChecks} from 'lucide-react'
-import {Card,CardContent,CardHeader,CardTitle} from './amurex/Card'
-import {MeetingGrid} from './amurex/MeetingGrid'
+import {CircleCheck} from 'lucide-react'
 import {Agenda} from './yogurt/Agenda'
-import {RecordingPill} from './yogurt/RecordingPill'
-import {useRecordingTime} from './yogurt/RecordingTime'
+import {Dock} from './RecordingDock'
 import {publish} from './meter'
 import './workspace.css'
 import {ModelCenter,asrName,LanguageCatalog} from './ModelCenter'
@@ -22,29 +18,12 @@ function mount(id,ui){
  flushSync(()=>roots.get(id).render(ui))
 }
 import {Home,Markdown} from './Desk'
-import {PanelLeft,House,NotebookText,ClipboardList,Workflow,SunMoon} from 'lucide-react'
 import VideoNotes from './VideoNotes'
 let videoApi,openSaved
-const nav=[['hub','首页',House],['library','会议库',BookOpen],['video','视频笔记',Video],['notes','笔记与知识',NotebookPen],['board','工作台',LayoutGrid],['agentCenter','会议 Agent',Workflow]]
-const extra=[['capture19','速记',NotebookPen],['detect','会议检测',AudioLines],['search','跨会检索',Search],['voice','语音与声纹',Mic],['settings','设置',Settings2]]
-const navItem=page=>([key,name,Icon])=><button key={key} aria-label={name} title={name} data-action={key} aria-current={(page==='meeting'?'hub':page)===key?'page':undefined}><Icon size={17}/><span>{name}</span></button>
+import {Navigation} from './Navigation'
+import {Library} from './Library'
 export function navigation(page){
- mount('navigation',<><div className="logo"><em><AudioLines/></em><b>回声</b><button aria-label="收起或展开左栏" data-action="rail"><PanelLeft size={16}/></button></div>{nav.map(navItem(page))}
- {page==='notes'&&<>{navItem(page)(['knowledge12','知识库',BookOpen])}{['收件箱','高级画布','插件','Git 同步'].map(k=><button key={k} title={k} data-action="noteTool22" data-id={k}><Workflow size={15}/><span>{k}</span></button>)}</>}
- {snapshotState?.notes?.length>0&&<section className="recent22"><small>最近笔记</small>{snapshotState.notes.slice(0,3).map(n=><button key={n.id} title={n.title} data-action="openNote" data-id={n.id}><NotebookText size={14}/><span>{n.title||'未命名笔记'}</span></button>)}</section>}
- <small className="more22">更多工具</small>{extra.map(navItem(page))}<button data-action="appearance" title="外观与字体"><SunMoon size={17}/><span>外观与字体</span></button></>)
-}
-const snapshot=(s,m)=>s.reports.find(x=>x.mid===m.id)
-const entries=(s,m)=>s.items.filter(i=>i.m===m.id&&i.state!=='已忽略')
-const open=m=>!['已整理','已中断'].includes(m.status)
-function Library({state:s}){
- const [query,setQuery]=useState(''),[filter,setFilter]=useState('全部')
- const data=s.meetings.map(m=>({...m,stored:!!snapshot(s,m)?.nid||s.notes.some(n=>n.meeting===m.id&&n.title===m.title+" · 纪要"),date:m.created.slice(0,10),time:m.created.slice(11,16),summary:snapshot(s,m)?.body||entries(s,m)[0]?.text||'等待整理'}))
- const filtered=data.filter(m=>(filter==='全部'||(filter==='进行中'?open(m):!open(m)))&&(m.title+m.date+m.summary).toLowerCase().includes(query.trim().toLowerCase()))
- return <div className="archive"><header><h1>会议库</h1><button className="primary" data-action="new">＋ 导入会议</button></header>
- <div className="archive-controls"><label><Search size={18}/><input aria-label="搜索会议" placeholder="搜索会议标题、日期和纪要" value={query} onChange={e=>setQuery(e.target.value)}/></label>
- <div>{['全部','进行中','已结束'].map(k=><button key={k} aria-pressed={k===filter} onClick={()=>setFilter(k)}>{k}</button>)}</div></div>
- {filtered.length?<MeetingGrid filteredTranscripts={filtered}/>:<p className="empty">{data.length?'没有匹配的会议':'还没有会议'}</p>}</div>
+ mount('navigation',<Navigation page={page} notes={snapshotState?.notes||[]}/>)
 }
 function Calendar({calendar,jump}){
  return <><Agenda events={calendar.events} jump={jump}>{events=>events.length?events.map(e=><div className="agenda-entry" key={e.id}><time>{e.due.slice(11,16)}</time>
@@ -73,15 +52,7 @@ export function calendarView(data,jump){
  renderPage()
 }
 export function clearAgenda(){
- for(const id of ['llm-store','model-center','events','meeting-header','lines','partial','summary11'])if(roots.has(id)){roots.get(id).unmount();roots.delete(id);elements.delete(id)}
-}
-function Dock({meeting:m,recording}){
- const time=useRecordingTime(recording)
- const paused=m.status==='已暂停'
- return <RecordingPill expanded muted={paused} time={time}>
- <button data-action="meeting" data-id={m.id} className="dock-title">{m.title}</button>
- {recording?.networkHold?<small className="dockWait17">等待重连</small>:<button data-action="dockToggle" data-id={m.id} aria-label={paused?'继续录制':'暂停录制'}>{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
- <button data-action="dockStop" data-id={m.id} aria-label="结束"><Square size={13} fill="currentColor"/></button></RecordingPill>
+ for(const id of ['choices28','llm-store','model-center','events','meeting-header','lines','partial','summary11'])if(roots.has(id)){roots.get(id).unmount();roots.delete(id);elements.delete(id)}
 }
 export function recordingView(s){
  const m=s.meetings.find(x=>['录制中','已暂停'].includes(x.status))

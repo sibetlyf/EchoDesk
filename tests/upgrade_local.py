@@ -28,6 +28,7 @@ def run(binary,data,models=None):
                     headers={'X-Session':token},timeout=12)
             assert r.ok,r.text[:200]
             return r.json()
+        api.pid=proc.pid
         api.base=base
         yield api
     finally:

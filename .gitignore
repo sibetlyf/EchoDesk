@@ -19,3 +19,5 @@ test-output/
 .pytest_cache/
 
 /note-worker.js
+
+/native/target/

@@ -29,6 +29,7 @@ from assistant_tools import prepare, clients, validate_schedule, tick
 from datetime import datetime
 import os
 import queue
+import native_core
 import win32crypt
 import secrets
 import sqlite3
@@ -63,6 +64,8 @@ def db():
         connection.execute("pragma secure_delete=on")
         with connection:
             yield connection
+        if connection.total_changes and native_core.lib is not None:
+            native_core.lib.calendar_wake()
 
 
 agent = engine.Agent(db)
@@ -342,7 +345,8 @@ class Capture:
 
     def defer(self, reason):
         self.record_only=True
-        self.pending.clear()
+        for lane in ('mic', 'system'):
+            self.work.draft(lane)
         self.partial.clear()
         self.errors.append(reason+'，录音保留，可在结束后继续转写')
 
@@ -356,7 +360,8 @@ class Capture:
     def __init__(self, mid, selected):
         self.mid = mid
         self.selected = selected
-        self.audio = pa.PyAudio()
+        # Default WASAPI endpoints do not require PortAudio enumeration.
+        self.audio = None
         self.streams = []
         self.paused = threading.Event()
         self.manual_hold = self.network_hold = False
@@ -365,7 +370,7 @@ class Capture:
         self.audio_guard=threading.RLock()
         self.stop = threading.Event()
         self.errors = []
-        self.work = queue.Queue(maxsize=150)
+        self.work = native_core.dispatcher()
         self.readers = []
         self.levels = {}
         self.meters = {}
@@ -374,7 +379,6 @@ class Capture:
         self.incomplete=False
         self.frames = {}
         self.partial = {}
-        self.pending = {}
         self.decoding = False
         self.generation = {}
         self.bank = SpeakerBank()
@@ -386,10 +390,12 @@ class Capture:
             if not speech_ready(self.cfg):self.defer('尚未配置转写服务')
             for track, index in self.selected.items():
                 if index=='default':
-                    stream=default_audio.Follow(track)
+                    stream=default_audio.Follow(track,native=True)
                     self.streams.append(stream)
                     self.readers.append(threading.Thread(target=self.read,args=(stream,track,48000,1),daemon=True))
                     continue
+                if self.audio is None:
+                    self.audio = pa.PyAudio()
                 device = self.audio.get_device_info_by_index(index)
                 if (
                     bool(device["isLoopbackDevice"]) != (track == "system")
@@ -423,7 +429,9 @@ class Capture:
         for stream in self.streams:
             try: stream.close()
             except Exception:pass
-        self.audio.terminate()
+        if self.audio is not None:
+            self.audio.terminate()
+            self.audio = None
 
     def reopen(self,stream,track,rate,channels):
         with self.audio_guard:
@@ -547,10 +555,7 @@ class Capture:
                             vad.current_segment.samples, dtype="float32"
                         )
                         if len(candidate) > int(RATE * .35):
-                            self.pending[track] = (
-                                self.generation.get(track, 0),
-                                candidate,
-                            )
+                            self.work.draft(track, (self.generation.get(track, 0), candidate))
                 self.enqueue(vad, track, base, True)
         except Exception as exc:
             self.errors.append(track + " " + str(exc))
@@ -565,15 +570,14 @@ class Capture:
             vad.flush()
         while not vad.empty():
             self.generation[track] = self.generation.get(track, 0) + 1
-            self.pending.pop(track, None)
+            self.work.draft(track)
             self.partial.pop(track, None)
             part = vad.front
-            if self.work.full():
+            try:
+                self.work.put_nowait((track, base + part.start, np.array(part.samples, dtype='float32')))
+            except queue.Full:
                 self.defer('转写积压')
                 return
-            self.work.put_nowait(
-                (track, base + part.start, np.array(part.samples, dtype="float32"))
-            )
             vad.pop()
 
     def run(self):
@@ -589,12 +593,11 @@ class Capture:
                 except Exception:self.defer('本地转写加载失败')
             while any(t.is_alive() for t in self.readers) or not self.work.empty():
                 try:
-                    if not self.record_only and self.work.empty() and self.pending and not self.paused.is_set():
-                        try:
-                            track=next(iter(self.pending.copy()))
-                            generation,samples=self.pending.pop(track)
-                        except (StopIteration,KeyError):continue
-                        if not self.work.empty() or self.stop.is_set():
+                    job = self.work.get()
+                    if len(job) == 2:
+                        track, (generation, samples) = job
+                        if (self.record_only or not self.work.empty() or self.stop.is_set()
+                                or self.paused.is_set() or generation != self.generation.get(track, 0)):
                             continue
                         try:
                             text = transcribe(samples,self.cfg["language"],self.cfg["dictionary"],self.cfg["asr"])
@@ -606,7 +609,6 @@ class Capture:
                                 and not self.paused.is_set() and not self.stop.is_set()):
                             self.partial[track] = text
                         continue
-                    job = self.work.get(timeout=0.035)
                 except queue.Empty:
                     continue
                 if self.record_only:continue
@@ -912,7 +914,7 @@ def state():
             else None
         )
         cursor=sync_state.Cursor(c,mid,TOKEN,request.args.get("since"))
-        result=dict(cursor=cursor.value,
+        result=dict(cursor=cursor.value, nativeRuntime=native_core.lib is not None,
             welcome=not c.execute("select dismissed from onboarding where id=1").fetchone()[0],
             recording=recording,
             connection=connection,
@@ -2023,18 +2025,32 @@ def dispatch_join(key,url):
 
 
 def schedule_loop():
-    while True:
+    def check():
+        if watch.stop.is_set():
+            return 0
         try:
-            tick(
-                db,
-                webbrowser.open,
-                datetime.now(),
-                dispatch_join,
-            )
+            now = datetime.now()
+            if native_core.lib is not None:
+                # No SQLite write lock for an empty calendar or a future event.
+                with db() as c:
+                    due = c.execute("select min(due) from calendar where state='已计划'").fetchone()[0]
+                if not due:
+                    return 4000
+                if due > now.isoformat(timespec='seconds'):
+                    try:
+                        return max(450, min(4000, int((datetime.fromisoformat(due)-now).total_seconds()*1000)))
+                    except (ValueError, TypeError):
+                        pass
+            tick(db, webbrowser.open, now, dispatch_join)
         except Exception:
             app.logger.exception("日程检查失败")
-        time.sleep(.45)
+        return 450
 
+    if native_core.lib is not None:
+        native_core.lib.calendar_run(native_core.TICK(check))
+    else:
+        while check():
+            watch.stop.wait(.45)
 
 
 import callwatch, json, surfaces, packs, briefcase

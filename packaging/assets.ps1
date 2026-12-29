@@ -4,6 +4,8 @@ New-Item -ItemType Directory -Force -Path "$base/promo"|Out-Null
 Copy-Item promo/EchoDesk-Promo.mp4,promo/EchoDesk-Poster.jpg -Destination "$base/promo" -Force
 New-Item -ItemType Directory -Force -Path "$base/native"|Out-Null
 Copy-Item build/native/* -Destination "$base/native" -Force
+Copy-Item native/windows-LICENSE.txt -Destination "$base/native" -Force
+Copy-Item native/target/release/echo_core.dll -Destination "$base/native" -Force
 New-Item -ItemType Directory -Force -Path "$base/dsh"|Out-Null
 Copy-Item build/dsh/node.exe,build/dsh/loop.mjs,build/dsh/*LICENSE.txt -Destination "$base/dsh" -Force
 $playwrightNode=Join-Path $base 'playwright/driver/node.exe'

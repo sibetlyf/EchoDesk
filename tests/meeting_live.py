@@ -12,13 +12,23 @@ class Paced(Source):
         time.sleep(max(0,self.next-time.monotonic()))
         return super().record(numframes)
 
-cases0=list(cases(0))
-test={'mic':cases0[0],'system':cases0[2]}
+if '--from-long' in sys.argv:
+    from long_meeting import load
+    test = {}
+    for i,track in enumerate(('mic','system')):
+        pcm,rows,_ = load(i)
+        # Fixed duration, independent of the transcript.
+        duration=45*16000
+        reference=clean(''.join(t for a,b,n,t in rows if a<duration))
+        test[track]=(str(i),np.column_stack([pcm[:duration]]*2),reference,0,0)
+else:
+    cases0=list(cases(0))
+    test={'mic':cases0[0],'system':cases0[2]}
 devices={k:Paced(x[1]) for k,x in test.items()}
 first={}
 latency=[]
 def main(model):
-    with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
+    with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio.native_core,'Endpoint',side_effect=OSError('replay only')),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
         app.init()
         with app.db() as c:app.engine.configure(c,dict(asr=model,language='zh',farGain=True),True)
         start=time.monotonic()

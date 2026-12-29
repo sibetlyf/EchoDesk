@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(dir=root/'test-output') as folder:
         print('PASS Inno Setup custom path, registration and',len(files),'hashes',flush=True)
         subprocess.run([sys.executable,'-X','utf8',root/'tests/native_window.py',target/'EchoDesk.exe'],check=True,timeout=80)
         with run(target/'EchoDesk.exe',str(data)) as api:
+            assert api('state')['nativeRuntime'], 'missing native runtime in installed app'
             note=api('notes',dict(title='测试记录',body='独立数据'))
         (target/'_internal/UserGuide.md').unlink()
         execute(pkg,'/NOICONS','/TASKS=')

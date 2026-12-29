@@ -1,6 +1,10 @@
 // Adapted from amurex-web/src/app/meetings/page.js (local data, same two-column layout).
 import {FileText, Calendar, Clock} from "lucide-react"
-export function MeetingGrid({filteredTranscripts}){
+type Card = {
+ id:string; title:string; status:string; stored:boolean
+ date:string; time:string; summary:string
+}
+export function MeetingGrid({filteredTranscripts}:{filteredTranscripts:Card[]}){
  return (
           <div className="meeting-grid">
             {filteredTranscripts.map((transcript) => (

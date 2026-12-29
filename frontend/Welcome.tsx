@@ -7,13 +7,16 @@ const chapters=[
  ['会议联动','从发言中找到下一步','选一项，看看它来自哪句原话。这里可以试着勾选任务，不会影响你的工作台。','生成示例纪要'],
  ['会后纪要','把进度放进纪要','结束录音后，回声会按设置复核录音，再用你选的模板整理纪要。你随时可以回听、核对和修改。','完成体验']
 ]
-async function tour(method){
- const r=await fetch('/api/tour',{method,headers:{'X-Session':document.querySelector('meta[name=session]').content}})
+type Card = {kind:string; label:string; value:string; owner:string; text:string}
+type Tour = {title:string;task:{owner:string};body:string; cards:Card[]; lines:{id:number; start:number; speaker:string; text:string}[]}
+type Props = {initial:boolean; hasModel:boolean; Markdown:React.ComponentType<{text:string}>; recording:boolean}
+async function tour(method:'GET'|'POST'):Promise<Tour>{
+ const r=await fetch('/api/tour',{method,headers:{'X-Session':document.querySelector<HTMLMetaElement>('meta[name=session]')?.content ?? ''}})
  if(!r.ok)throw Error()
  return r.json()
 }
-function Promo({recording}){
- const modal=useRef(null),video=useRef(null)
+function Promo({recording}:Pick<Props,"recording">){
+ const modal=useRef<HTMLDialogElement>(null),video=useRef<HTMLVideoElement>(null)
  const [failed,setFailed]=useState(false)
  function stop(){
   const v=video.current
@@ -22,14 +25,16 @@ function Promo({recording}){
  function play(){
   if(recording)return
   setFailed(false)
+  if(!video.current||!modal.current)return
   modal.current.showModal()
   const v=video.current
   v.src='/promo/EchoDesk-Promo.mp4'
   v.play().catch(e=>{if(e.name==='NotSupportedError')setFailed(true)})
  }
- useEffect(()=>{if(recording&&modal.current.open){stop();modal.current.close()}},[recording])
+ useEffect(()=>{if(recording&&modal.current?.open){stop();modal.current.close()}},[recording])
  useEffect(()=>{
   const v=video.current
+  if(!v)return
   const hide=()=>{if(document.hidden)v.pause()}
   document.addEventListener('visibilitychange',hide)
   return ()=>{document.removeEventListener('visibilitychange',hide);v.pause();v.removeAttribute('src');v.load()}
@@ -40,14 +45,14 @@ function Promo({recording}){
    <span><strong>40 秒看懂回声</strong><small>{recording?'录音结束后可播放':'观看宣传片'}</small></span>
   </button>
   <dialog ref={modal} className="promoMovie" aria-label="EchoDesk 宣传片" onClose={stop} onClick={e=>{if(e.target===modal.current)modal.current.close()}}>
-   <div><strong>回声 EchoDesk</strong><span>产品演示 · 00:40</span><button type="button" onClick={()=>modal.current.close()} aria-label="关闭宣传片">关闭 ×</button></div>
-   <video ref={video} preload="none" playsInline controls poster="/promo/EchoDesk-Poster.jpg" onError={e=>{if(e.target.hasAttribute('src'))setFailed(true)}}/>
+   <div><strong>回声 EchoDesk</strong><span>产品演示 · 00:40</span><button type="button" onClick={()=>modal.current?.close()} aria-label="关闭宣传片">关闭 ×</button></div>
+   <video ref={video} preload="none" playsInline controls poster="/promo/EchoDesk-Poster.jpg" onError={e=>{if(e.currentTarget.hasAttribute('src'))setFailed(true)}}/>
    {failed&&<p>当前环境无法播放，<a href="/promo/EchoDesk-Promo.mp4" download>保存宣传片到本机</a></p>}
   </dialog>
  </>
 }
-export default function Welcome({initial,hasModel,Markdown,recording}){
- const [open,toggle]=useState(initial),[stage,show]=useState(0),[d,load]=useState(null)
+export default function Welcome({initial,hasModel,Markdown,recording}:Props){
+ const [open,toggle]=useState(initial),[stage,show]=useState(0),[d,load]=useState<Tour|null>(null)
  const [error,failed]=useState(''),[picked,choose]=useState('任务进度'),[done,mark]=useState(false)
  const [retry,again]=useState(0)
  useEffect(()=>{
@@ -56,11 +61,11 @@ export default function Welcome({initial,hasModel,Markdown,recording}){
   tour('GET').then(x=>{if(live)load(x)}).catch(()=>{if(live)failed('示例暂时无法载入')})
   return()=>{live=false}
  },[open,retry])
- const close=async action=>{
+ const close=async (action?:string)=>{
   try{
    await tour('POST')
    toggle(false);load(null);show(0);mark(false);choose('任务进度');failed('')
-   if(action)document.querySelector('[data-action="'+action+'"]')?.click()
+   if(action)document.querySelector<HTMLElement>('[data-action="'+action+'"]')?.click()
   }catch{failed('未能保存体验状态，请重试')}
  }
  if(!open)return <div className="replay14"><Promo recording={recording}/><a href="/guide.html" target="_blank" rel="noopener"><FileText size={15}/>操作手册</a><button onClick={()=>toggle(true)}><Play/>新手体验</button></div>
@@ -84,13 +89,13 @@ export default function Welcome({initial,hasModel,Markdown,recording}){
      <div className="tourHead"><Radio/>模拟检测到会议<span/>14:00 – 14:30</div>
      <h3>{d.title}</h3>
      <div className="tourPeople"><i>林</i><i>陈</i>林遥、陈可</div>
-     <div className="tourWave" aria-hidden="true">{Array.from({length:58},(_,i)=><i key={i} style={{'--h':(4+Math.abs(Math.cos(i*.27)*Math.sin(i*.75))*47)+'px',animationDelay:-i*.13+'s'}}/>)}</div>
+     <div className="tourWave" aria-hidden="true">{Array.from({length:58},(_,i)=><i key={i} style={{'--h':(4+Math.abs(Math.cos(i*.27)*Math.sin(i*.75))*47)+'px',animationDelay:-i*.13+'s'} as React.CSSProperties}/>)}</div>
     </div>:stage===1?<div>
      <div className="tourHead"><AudioLines/>示例逐字稿<span/>{d.lines.length} 段发言</div>
      {d.lines.map((l,i)=><div className="tourLine" key={l.id} style={{animationDelay:i*.1+'s'}}><time>00:{String(l.start/16000).padStart(2,'0')}</time><strong>{l.speaker}</strong>{l.text}</div>)}
     </div>:stage===2?<div>
      <div className="tourHead"><CheckCheck/>从原话提取<span/>3 项联动</div>
-     {[[task,done?'已完成':'工作台',d.task.owner+' · 星河测试报告',done?'100%':task?.value,Check],[event,'日历',event?.label,'明天 15:00',CalendarDays],[doc,'知识库',doc?.label,'打开依据',FileText]].map(([r,label,name,value,Icon])=>r&&<button className="tourPick" key={r.kind} aria-pressed={picked===r.kind} onClick={()=>{choose(r.kind);if(r===task)mark(!done)}}><Icon/><small>{label}</small><b>{name}</b><span>{value}</span></button>)}
+     {([[task,done?'已完成':'工作台',d.task.owner+' · 星河测试报告',done?'100%':task?.value,Check],[event,'日历',event?.label,'明天 15:00',CalendarDays],[doc,'知识库',doc?.label,'打开依据',FileText]] as [Card|undefined,string,string|undefined,string|undefined,typeof Check][]).map(([r,label,name,value,Icon])=>r&&<button className="tourPick" key={r.kind} aria-pressed={picked===r.kind} onClick={()=>{choose(r.kind);if(r===task)mark(!done)}}><Icon/><small>{label}</small><b>{name}</b><span>{value}</span></button>)}
      <p className="tourEvidence">{detail?.text}{detail===doc&&'　'+doc?.value}</p>
     </div>:<div><div className="tourHead"><NotebookText/>示例纪要<span/>原话快照</div><Markdown text={d.body}/></div>}
    </div>

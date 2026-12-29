@@ -32,7 +32,7 @@ devices={k:Paced(x[1]) for k,x in test.items()}
 first={}
 latency=[]
 def main(model):
-    with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
+    with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio.native_core,'Endpoint',side_effect=OSError('replay only')),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
         app.init()
         app.agent_enabled=True
         app.agent.schedule=Mock()

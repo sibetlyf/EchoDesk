@@ -1,4 +1,4 @@
-#define AppVersion "1.24.0"
+#define AppVersion "1.25.0"
 [Setup]
 AppId=EchoDesk-x64
 AppName=回声 EchoDesk
@@ -18,7 +18,7 @@ DisableWelcomePage=no
 UninstallDisplayIcon={app}\EchoDesk.exe
 OutputDir=..\release
 OutputBaseFilename=EchoDesk-Setup-{#AppVersion}-x64
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no

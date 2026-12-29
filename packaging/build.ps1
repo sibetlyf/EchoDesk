@@ -1,4 +1,6 @@
 $ErrorActionPreference='Stop'
+& cargo build --manifest-path native/Cargo.toml --release --locked
+if($LASTEXITCODE){throw 'Rust audio runtime build failed'}
 & ./packaging/dsh.ps1
 & ./packaging/probe.ps1
 & .venv/Scripts/python.exe -X utf8 packaging/window.py

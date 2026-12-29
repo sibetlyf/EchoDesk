@@ -1,6 +1,11 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.24.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.25.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+
+- Windows x64 首批 Rust 迁移。默认麦克风与系统回放走 WASAPI，设备或格式不支持时退回兼容采集。手选设备继续用原路径。实时转写优先提交最终句，按音轨替换临时字幕。日程计时器按需唤醒。
+- 新手引导、导航、会议库、用途选择、录音浮条和实时字幕接入 React 与 TypeScript 严格检查。其余页面分期迁移，继续保留 DSH、Python 推理服务与 WebView2。
+- 两场真实会议重放共约 61 分钟。变更前后字错数一致，单块处理和排队更快。未证明文字准确率提升。
+- 安装包采用 EchoDesk 自签名，Windows 默认不信任。证书指纹为 E6D4DE059F165B200A68F2141F0E40127AE9EF2F，未加时间戳。
 
 - 首页可导入同起点的 2 至 8 份独立人声录音，本机按轨检测发言并合并时间线。两场 AliMeeting 四人会议共 60 分 42 秒，独立近讲逐人计分字错率 12.33%，远场单声道按时间计分仍约 33%。输入与计分方式不同，普通系统回放不等于独立近讲。
 - 设置按会议、听写、视频和笔记引导配置。百炼文件复核可选 Paraformer v2 或 Fun-ASR。DSH 可对照本场有效可读稿和原话。
@@ -131,7 +136,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.24.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.25.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -180,7 +185,7 @@
 
 ## 使用边界
 
-1.24.0 发布安装包使用 EchoDesk 自签名证书，Windows 默认不信任此发布者。证书指纹为 E6D4DE059F165B200A68F2141F0E40127AE9EF2F。仅安装程序外层签名，未加时间戳。语音识别和声纹存在误判，录制和登记需征得相应人员同意。本人拟声仅面向已授权样本。语音代答须事先试听并逐字批准，限本场一次。真实多人会议、第三方账号入会、云端付费服务与实际对端收听未纳入本轮验证。Office 以内容转换为主，A2UI 仅渲染接入的组件。
+1.25.0 发布安装包使用 EchoDesk 自签名证书，Windows 默认不信任此发布者。证书指纹为 E6D4DE059F165B200A68F2141F0E40127AE9EF2F。仅安装程序外层签名，未加时间戳。语音识别和声纹存在误判，录制和登记需征得相应人员同意。本人拟声仅面向已授权样本。语音代答须事先试听并逐字批准，限本场一次。真实多人会议、第三方账号入会、云端付费服务与实际对端收听未纳入本轮验证。Office 以内容转换为主，A2UI 仅渲染接入的组件。
 
 ## 获取 Git 仓库与源码
 
@@ -194,11 +199,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.24.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.25.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.24.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.25.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -221,6 +226,9 @@ Windows x64 本地会议助手，独立 Git 仓库。基于第十版设计，独
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements-lock.txt
+# Windows x64 MSVC 工具链与 Windows SDK 已安装，cargo 使用 stable。
+cargo test --locked --manifest-path native/Cargo.toml --release
+cargo build --locked --manifest-path native/Cargo.toml --release
 npm ci
 npm run build
 ./packaging/dsh.ps1
@@ -232,7 +240,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.24.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.25.0-x64.exe。
 
 ## 生成本机 Release
 

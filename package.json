@@ -2,7 +2,8 @@
   "name": "echo-local-ui",
   "private": true,
   "scripts": {
-    "build": "esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js && esbuild frontend/notegen/plugin-worker.js --bundle --minify --legal-comments=inline --outfile=note-worker.js"
+    "build": "npm run check && esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js && esbuild frontend/notegen/plugin-worker.js --bundle --minify --legal-comments=inline --outfile=note-worker.js",
+    "check": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@a2ui/react": "0.17.3",
@@ -30,7 +31,10 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.2.0",
     "@modelcontextprotocol/core": "2.2.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "0.25.12",
+    "typescript": "^5.9.3",
     "zod-dsh": "npm:zod@4.6.6"
   }
 }

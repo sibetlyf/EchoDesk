@@ -31,7 +31,7 @@ class Replay:
         return np.pad(chunk,((0,numframes-len(chunk)),(0,0)))
 
 devices={key:Replay(key,p[1]) for key,p in zip(('mic','system'),parts)}
-with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
+with tempfile.TemporaryDirectory() as tmp,patch.multiple(app,DATA=Path(tmp),DB=Path(tmp)/'case.sqlite'),patch.object(default_audio.native_core,'Endpoint',side_effect=OSError('replay only')),patch.object(default_audio,'default_endpoint',side_effect=devices.get),patch.object(app,'devices',return_value=[]),patch.object(app.pa,'PyAudio'):
     app.init()
     mid=app.begin_auto('fixture','回放',{k:dict(default=True) for k in devices})
     cap=app.current

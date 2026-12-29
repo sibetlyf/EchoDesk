@@ -30,7 +30,9 @@ export function LiveWords({ said }: { said: LiveSaid }) {
     </span>
   )
 }
-const Row=memo(function Row({line:l,live}){
+type Line = { id:number; speaker:string|null; score?:number|null; text:string; start:number; track:string }
+const fields: (keyof Line)[] = ['id','speaker','score','text','start','track']
+const Row=memo(function Row({line:l,live}:{line:Line;live:boolean}){
  const time=clock(l.start/16)
  const name=l.speaker||(l.track==='mic'?'本机麦克风':l.track==='system'?'系统回放':'未识别')
  const playable=l.track!=='text'&&!live
@@ -44,11 +46,11 @@ const Row=memo(function Row({line:l,live}){
   </div>
   <p data-testid="transcript-text">{l.text}</p>
  </div>
-},(a,b)=>a.live===b.live&&['id','speaker','score','text','start','track'].every(k=>a.line[k]===b.line[k]))
-export function Transcript({lines,live}){
+},(a,b)=>a.live===b.live&&fields.every(k=>a.line[k]===b.line[k]))
+export function Transcript({lines,live}:{lines:Line[];live:boolean}){
  return lines.length?lines.map(l=><Row key={l.id} line={l} live={live}/>):<div className="empty">{live?'等待语音片段…':'暂无转录文字'}</div>
 }
-export function Partial({partial}){
+export function Partial({partial}:{partial:Record<string,string>}){
  return Object.entries(partial).filter(([,text])=>text).map(([track,text])=>{
  const words=Array.from(String(text),value=>({text:value,glue:true}))
  return <div key={track}><small>{track==='mic'?'麦克风':'系统回放'}　</small><LiveWords said={{words,track}}/></div>
