@@ -58,7 +58,7 @@ git -C .\EchoDesk-source log --oneline -5
 
 ## 如何核对版本
 
-使用 PowerShell 运行下面的命令，将结果与 SHA256.txt 中安装包对应的记录逐位对照。当前安装程序未签名，校验值用于核对本地文件是否一致。
+使用 PowerShell 运行下面的命令，将结果与 SHA256.txt 中安装包对应的记录逐位对照。校验值用于核对本地文件是否一致。签名及证书信任状态请参阅随包 TESTS.md。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\EchoDesk-Setup-1.24.0-x64.exe
