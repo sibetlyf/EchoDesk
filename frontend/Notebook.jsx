@@ -1,4 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react'
+import {Studio} from './Studio'
+import PluginShelf from './PluginShelf'
 import {createPortal} from 'react-dom'
 import {Editor} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -93,7 +95,7 @@ function Board({doc,call,run,info}){
 }
 
 
-const menus=[['收件箱',Inbox],['文件',FolderTree],['检索',Search],['AI 整理',Sparkles],['画布',Network],['Git 同步',GitBranch],['恢复',History]]
+const menus=[['收件箱',Inbox],['文件',FolderTree],['检索',Search],['AI 整理',Sparkles],['画布',Network],['高级画布',Network],['插件',Sparkles],['Git 同步',GitBranch],['恢复',History]]
 const quick=['整理为项目纪要，区分确认与提议','提取任务、责任人和期限，合并重复项','整理本周工作周报','继续写下一个段落','翻译为英文','找出各资料的矛盾与待核对项']
 export function Notebook({ctx}){
  const {json,api,save,open,current,refresh,notify}=ctx,state=ctx.read()
@@ -144,7 +146,7 @@ export function Notebook({ctx}){
  const refreshFiles=async()=>{C((await call('refresh')).conflicts);await load()}
  async function show(k){
   await save()
-  if(k==='画布'&&!current()?.id)throw Error('请先保存一篇笔记')
+  if(['画布','高级画布'].includes(k)&&!current()?.id)throw Error('请先保存一篇笔记')
   P(k);setScope('全部');I('');Q('');Y(null);J({});rev(n=>n+1);modal.current.showModal()
   if(k==='文件'||k==='Git 同步')await refreshFiles();else await load()
   if(k==='检索'||k==='AI 整理'){
@@ -239,6 +241,7 @@ export function Notebook({ctx}){
  if(order==='type'&&panel==='收件箱')list.sort((a,b)=>a.kind.localeCompare(b.kind))
  const groups=[...new Set(data.entries.map(v=>v.folder))].sort()
  const tabs=JSON.parse(sessionStorage.noteTabs||'[]').map(k=>state.notes.find(n=>n.id===k)).filter(Boolean)
+ function canLeave(){return !modal.current?.querySelector('.studio30[data-dirty=true]')||confirm('画布尚未保存，放弃本次修改？')}
  function changedFiles(){return conflicts.map(x=><details key={x.id}><summary>文件变更 · {x.title}</summary><pre>{x.preview}</pre>
  {['disk','both'].map((choice,i)=><button key={choice} onClick={()=>run(async()=>{await call('resolve',{...x,choice});modal.current.close();await refresh(current()?.id)})}>{i?'保留两份':'采用磁盘版'}</button>)}</details>)}
  return <div className="nb">
@@ -252,8 +255,10 @@ export function Notebook({ctx}){
  {mode==='阅读'&&<article className="nbRead"><Reader text={text.replace(/!\[([^\]]*)\]\(assets\/[^)]*\)/g,'$1')}/><Assets text={text} api={api}/><button onClick={()=>window.print()}>打印 / PDF</button></article>}
  {side&&<aside className="nbSide"><select value={side} onChange={e=>sideSet(e.target.value)}><option value="outline">文章大纲</option>{state.notes.filter(n=>n.id!==doc.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select>
  {side==='outline'?(headings.length?headings.map(({line,i})=><button key={i} onClick={()=>{M('源码');requestAnimationFrame(()=>{const start=text.split('\n').slice(0,i).join('\n').length+(i?1:0);field.focus();field.setSelectionRange(start,start+line.length);field.scrollTop=i*25})}}>{line}</button>):<p>使用 # 标记标题</p>):<Markdown text={state.notes.find(n=>String(n.id)===side)?.body||''}/>}</aside>}</>,by('nbTools'))}
- <dialog ref={modal} className="nbDialog" onClose={()=>{P('');recorder.current?.stop()}}><header className="nbBar"><h2>{panel}</h2><button onClick={()=>modal.current.close()}>关闭</button></header>
+ <dialog ref={modal} className="nbDialog" onCancel={e=>{if(!canLeave())e.preventDefault()}} onClose={()=>{P('');recorder.current?.stop()}}><header className="nbBar"><h2>{panel}</h2><button onClick={()=>canLeave()&&modal.current.close()}>关闭</button></header>
  <div role="status">{busy?'处理中…':info}</div>
+ {panel==='高级画布'&&<Studio key={doc.id} doc={doc} call={call} info={I} run={run} sources={state.notes} append={async t=>{M('源码');apply(field.value.trimEnd()+'\n\n## 画布摘录\n\n'+t+'\n');await save()}} open={async n=>{modal.current.close();await open(n)}}/>}
+ {panel==='插件'&&<PluginShelf json={json} doc={{...doc,body:field?.value||''}}/>}
  {panel==='收件箱'&&<>
  <div className="nbBar">{['文字','链接','待办','录音','图片','文件'].map(s=><button key={s} aria-pressed={kind===s} onClick={()=>K(s)}>{s}</button>)}</div>
  <textarea ref={capture} placeholder="先记下来，稍后一起整理" value={draft} onChange={e=>R(e.target.value)} onPaste={e=>{let f=e.clipboardData.files[0];if(f){e.preventDefault();run(async()=>{const link=await attachment(f);R(s=>s+'\n'+link);K('图片')})}}}/>

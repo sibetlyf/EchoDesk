@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
     p.locator('#noteAsk12').fill('提取风险');action('noteRun12')
     p.locator('[data-action=replace12]').wait_for(timeout=60000)
     action('close')
-    go('knowledge12');prediction('#libraryAsk12')
+    go('notes');go('knowledge12');prediction('#libraryAsk12')
     p.locator('#libraryAsk12').fill('星岩');action('find12')
     p.locator('.kb12').first.wait_for()
     snap('knowledge');action('close')

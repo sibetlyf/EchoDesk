@@ -145,16 +145,18 @@ def process(path,track,cfg,people,progress,cloud=None):
                 base+=limit
         for a,b,cluster,text,overlap in portions():
             progress(b/max(1,total))
-            audio.seek(a)
-            samples=audio.read(min(b-a,RATE*16),dtype='float32')
+            # File ASR already has text. Only read the waveform for usable voice evidence.
+            samples=np.empty(0,dtype='float32')
+            if text is None or (cfg['diarize'] and not overlap and b-a>=RATE*1.45):
+                audio.seek(a)
+                samples=audio.read(b-a if text is None else min(b-a,RATE*16),dtype='float32')
             if text is None:text=speech.transcribe(samples,cfg['language'],cfg['dictionary'],cfg['reviewAsr'] or cfg['asr'])
             else:
-                for line in cfg['dictionary'].splitlines():
-                    wrong,sep,right=line.partition('=')
-                    if sep and wrong.strip() and right.strip():text=text.replace(wrong.strip(),right.strip())
+                from reminders import correct
+                text=correct(text,cfg['dictionary'])
             if not text.strip():continue
             vector=None
-            if cloud is not None and cfg['diarize'] and people.known and not overlap:
+            if cloud is not None and cfg['diarize'] and people.known and not overlap and len(samples):
                 turns=list(speech.attributed_turns(samples))
                 uncertain=len(turns)>1 or any(mixed for _,_,mixed in turns)
                 overlap=b-a>len(samples)

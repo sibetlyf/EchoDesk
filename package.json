@@ -2,11 +2,12 @@
   "name": "echo-local-ui",
   "private": true,
   "scripts": {
-    "build": "esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js"
+    "build": "esbuild frontend/index.jsx --bundle --jsx=automatic --format=esm --minify --legal-comments=inline --outfile=workspace.js && esbuild frontend/notegen/plugin-worker.js --bundle --minify --legal-comments=inline --outfile=note-worker.js"
   },
   "dependencies": {
     "@a2ui/react": "0.17.3",
     "@a2ui/web_core": "0.19.1",
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-list": "^3.35.3",
@@ -22,6 +23,7 @@
     "lucide-react": "0.468.0",
     "markdown-it": "^15.2.2",
     "marked": "^15.0.12",
+    "quickjs-emscripten-core": "0.32.0",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },

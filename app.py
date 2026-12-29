@@ -662,6 +662,8 @@ def protect(response):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'"
     )
+    if request.path=="/note-worker.js":
+        response.headers["Content-Security-Policy"]="default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'"
     if request.path=="/guide.html":
         response.headers["Content-Security-Policy"]+="; img-src data:"
     else:
@@ -695,6 +697,7 @@ def asset(name):
         "guide.html",
         "guide.js",
         "workspace.js",
+        "note-worker.js",
         "workspace.css",
         "main.js",
         "ui.css",
@@ -1595,6 +1598,13 @@ def video_audio():
         if value:
             cues.append(dict(start=pos/RATE,end=(pos+len(part))/RATE,text=value))
     return jsonify(cues)
+
+
+@app.post("/api/note-plugins")
+def note_extensions():
+    import note_plugins
+    with db() as c:
+        return jsonify(note_plugins.handle(c,request))
 
 
 @app.post("/api/chapters")

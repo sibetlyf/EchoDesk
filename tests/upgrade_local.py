@@ -21,7 +21,7 @@ def run(binary,data,models=None):
                 if proc.poll() is not None:raise RuntimeError('premature exit')
                 token=re.search('name="session" content="([^"]+)"',requests.get(base,timeout=1).text)[1]
                 break
-            except requests.ConnectionError:time.sleep(.15)
+            except (requests.ConnectionError,requests.Timeout):time.sleep(.15)
         else:raise RuntimeError('startup failed')
         def api(path,body=None):
             r=requests.request('POST' if body is not None else 'GET',base+'/api/'+path,json=body,

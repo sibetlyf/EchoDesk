@@ -115,7 +115,7 @@ def facts(text, speaker=""):
 def terms(text):
     text = re.sub(
         r"请问|刚才|我们|什么|怎么|哪些|有没有|谁来|是谁|多少|什么时候|会议|帮我|一下",
-        "",
+        " ",  # Keep a boundary so retrieval tokens exist in the original text.
         text.lower(),
     )
     return set(re.findall(r"(?=([\u4e00-\u9fff]{2}))", text)) | set(

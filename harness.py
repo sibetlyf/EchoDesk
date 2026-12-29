@@ -139,7 +139,7 @@ def local_plan(lane,focus,trace):
     if re.search('代答|提问|回复',focus):picks.append('questions')
     if re.search('转交|变更|交接|延期|跨会',focus):picks.append('changes')
     if re.search('上次|之前|历史|延续|记忆|前次',focus):picks+=['memory','history']
-    if re.search('资料|文档|清单|文件|《|方案|附件|视频|笔记|知识库',focus):picks.append('knowledge')
+    if re.search('资料|文档|清单|文件|《|方案|附件|视频|笔记|知识库|画布|思维导图',focus):picks.append('knowledge')
     if re.search('未完成|未结|遗留|上次安排|上次任务|待跟进|未办',focus):picks.append('open_tasks')
     if re.search('日程|约在|约个|明天|周[一二三四五六日]|复盘|开会|点钟',focus):picks.append('calendar')
     if re.search('进度|交接|完成|%|延期|阻塞',focus):picks.append('progress')

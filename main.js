@@ -948,6 +948,7 @@ async function harnessView(op='view',id,extra={}){
 }
 
 async function act(action,id,b){
+ if(action==='noteTool22')return Array.from(document.querySelectorAll('.nbTop button')).find(el=>el.textContent.trim()===id)?.click()
  if(action==='audit30')return auditPanel30()
  if(action==='auditSettings'){dialog.close();await go('settings');return switchConfig('2')}
  if(action==='clip30')return clipPanel30()

@@ -1,7 +1,11 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.21.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.22.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
 
+- 高级画布支持自由绘制、框选、连线、编组、对齐、来源跳转、追加笔记、收件箱待办、JSON 和 SVG 文件。多窗口保存时检查版本，本机备份恢复时重新关联来源。
+- NoteGen 插件支持本地 v1 只读编辑器包、独立授权、布尔偏好、停用和卸载。QuickJS 隔离运行。暂不支持任意宿主 API、写入类插件和在线市场安装。
+- 笔记与知识入口合并，增加最近笔记和工具快捷入口。DSH 对画布与导图问题检索已共享文稿。云端文件转写复用本机词典纠错，跳过无需声纹的音频读取。
+- 两场公开四人会议完整测试见 TESTS.md。远场重叠语音仍有较多误识，重要人名、决议与待办请回听核对。
 - 第 30 版会议审核页接入真实记录。支持撤销未被人工修改的确认，按当前策略重新审核、跨会议取消记忆、查看任务与日程、术语和执行历史。
 - 会中导入短音频，转写后核对说话人与内容，再加入会议。使用当前会议语音配置，云端可能产生费用。
 - 会议和视频共用章节分析，点击生成后按来源校验编号。支持本机模型、云端模型和本地摘录。视频导图可放大和批量折叠，笔记画布支持自动适配和原始大小。
@@ -115,7 +119,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.21.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.22.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -178,11 +182,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.21.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.22.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.21.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.22.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -216,7 +220,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.21.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.22.0-x64.exe。
 
 ## 生成本机 Release
 

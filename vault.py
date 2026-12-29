@@ -28,6 +28,8 @@ def setup(c):
        created text default(datetime('now','localtime')), archived integer default 0);
     create table if not exists boards(nid integer primary key references notes(id) on delete cascade,
        value text,version integer default 1);
+    create table if not exists studios(nid integer primary key references notes(id) on delete cascade,
+       value text,version integer default 1);
     create table if not exists vault_prefs(k text primary key,v text);
     create table if not exists sync_base(remote text,uid text,sha text,primary key(remote,uid));
     """)
@@ -124,10 +126,11 @@ def backup(db,base,manual=False):
         with db() as c:
             docs=rows(c)
             marks=[dict(x) for x in c.execute('select * from captures')]
+            studios=[dict(x) for x in c.execute("select * from studios")]
             boards=[dict(x) for x in c.execute('select * from boards')]
         if not manual and not docs and not marks:return ''
         with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as z:
-            z.writestr('index.json',json.dumps(dict(notes=docs,captures=marks,boards=boards),ensure_ascii=False))
+            z.writestr('index.json',json.dumps(dict(notes=docs,captures=marks,boards=boards,studios=studios),ensure_ascii=False))
             for item in (base/'assets').glob('*'):
                 if item.is_file() and not item.is_symlink():z.write(item,'assets/'+item.name)
         os.replace(tmp,p)
@@ -144,6 +147,14 @@ def restore(db,base,name):
             ids[item['id']]=nid
         for b in data.get('boards',[]):
             if b['nid'] in ids:c.execute('insert into boards(nid,value) values(?,?)',(ids[b['nid']],b['value']))
+        for b in data.get('studios',[]):
+            if b['nid'] not in ids:continue
+            scene=json.loads(b['value'])
+            for card in scene['a']:
+                src=str(card.get('src',''))
+                if src.isdecimal() and int(src) in ids:card['src']=str(ids[int(src)])
+                else:card.pop('src',None)
+            c.execute('insert into studios(nid,value) values(?,?)',(ids[b['nid']],json.dumps(scene,ensure_ascii=False)))
         for x in data.get('captures',[]):
             c.execute('insert into captures(kind,body,tag,source,created,archived) values(?,?,?,?,?,?)',tuple(x[k] for k in ('kind','body','tag','source','created','archived')))
         for f in z.namelist():
@@ -212,6 +223,16 @@ def process(db,base,d):
             return dict(id=c.execute('insert into captures(kind,body,tag,source) values(?,?,?,?)',(d.get('kind','文字')[:16],text,d.get('tag','')[:150],d.get('source','')[:2048])).lastrowid)
         elif action=='archive':
             c.executemany('update captures set archived=? where id=?',[(int(bool(d['archived'])),i) for i in d['ids']])
+        elif action=='studio':
+            if 'value' in d:
+                body=json.dumps(d['value'],ensure_ascii=False,allow_nan=False)
+                if len(body)>2000000:raise ValueError('高级画布过大')
+                c.execute("begin immediate")
+                old=c.execute("select version from studios where nid=?",(key,)).fetchone()
+                if (old[0] if old else 0)!=d.get('version'):raise ValueError('画布已在其他窗口修改，请重新打开')
+                c.execute("insert into studios(nid,value) values(?,?) on conflict(nid) do update set value=excluded.value,version=version+1",(key,body))
+            b=c.execute('select value,version from studios where nid=?',(key,)).fetchone()
+            return dict(value=json.loads(b[0]),version=b[1]) if b else dict(value=None,version=0)
         elif action=='board':
             if 'value' in d:
                 body=json.dumps(d['value'],ensure_ascii=False)

@@ -38,3 +38,55 @@ Silero VAD 6.2.3 · Copyright (c) 2020-present Silero Team · MIT · Silero-VAD-
 直接复用 [NoteGen 0.43.0 源码](https://github.com/codexu/note-gen/tree/3f041d6c273bca2bddabd81ff329d4ed65dcdfb1)，版权属于 NoteGen 贡献者。原 src/lib 下的 editor-statistics、markdown-to-plain-text、lexical-tokenizer、bm25、record-display-preferences 及 wiki/citations 六个 TypeScript 文件置于 frontend/notegen，保留上游 GPLv3 许可，全文见安装目录 _internal/NoteGen-LICENSE.txt。对应构建源码和脚本随私有仓库 sibetlyf/EchoDesk 的 v1.19.0 标签向此次接收者提供。对外再分发前须处理组合程序的许可兼容性、完整对应源码及接收者权利，不能将本版视为已取得闭源商业分发授权。
 
 编辑与阅读使用 Tiptap、Markdown-it、KaTeX、fflate。许可文本见 Notebook-LICENSE.txt。Git 由用户单独安装。
+
+## NoteGen 插件隔离环境
+
+quickjs-emscripten-core 与 @jitl/quickjs-singlefile-browser-release-sync 0.32.0。
+
+quickjs-emscripten:
+The MIT License
+
+quickjs-emscripten copyright (c) 2019-2024 Jake Teton-Landis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+quickjs:
+QuickJS Javascript Engine
+
+Copyright (c) 2017-2021 Fabrice Bellard
+Copyright (c) 2017-2021 Charlie Gordon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

@@ -24,9 +24,14 @@ import {Home,Markdown} from './Desk'
 import {PanelLeft,House,NotebookText,ClipboardList,Workflow,SunMoon} from 'lucide-react'
 import VideoNotes from './VideoNotes'
 let videoApi,openSaved
-const nav=[['hub','首页',House],['library','会议库',BookOpen],['notes','私人笔记',NotebookPen],['video','视频笔记',Video],['knowledge12','知识库',BookOpen],['board','工作台',LayoutGrid],['voice','语音与声纹',Mic],['agentCenter','会议 Agent',Workflow],['detect','会议检测',AudioLines],['search','跨会检索',Search],['settings','设置',Settings2]]
+const nav=[['hub','首页',House],['library','会议库',BookOpen],['video','视频笔记',Video],['notes','笔记与知识',NotebookPen],['board','工作台',LayoutGrid],['agentCenter','会议 Agent',Workflow]]
+const extra=[['capture19','速记',NotebookPen],['detect','会议检测',AudioLines],['search','跨会检索',Search],['voice','语音与声纹',Mic],['settings','设置',Settings2]]
+const navItem=page=>([key,name,Icon])=><button key={key} aria-label={name} title={name} data-action={key} aria-current={(page==='meeting'?'hub':page)===key?'page':undefined}><Icon size={17}/><span>{name}</span></button>
 export function navigation(page){
- mount('navigation',<><div className="logo"><em><AudioLines/></em><b>回声</b><button aria-label="收起或展开左栏" data-action="rail"><PanelLeft size={16}/></button></div>{nav.map(([key,name,Icon])=><button key={key} aria-label={name} title={name} data-action={key} aria-current={(page==='meeting'?'hub':page)===key?'page':undefined}><Icon size={17}/><span>{name}</span></button>)}<button data-action="appearance" title="外观与字体"><SunMoon size={17}/><span>外观与字体</span></button></>)
+ mount('navigation',<><div className="logo"><em><AudioLines/></em><b>回声</b><button aria-label="收起或展开左栏" data-action="rail"><PanelLeft size={16}/></button></div>{nav.map(navItem(page))}
+ {page==='notes'&&<>{navItem(page)(['knowledge12','知识库',BookOpen])}{['收件箱','高级画布','插件','Git 同步'].map(k=><button key={k} title={k} data-action="noteTool22" data-id={k}><Workflow size={15}/><span>{k}</span></button>)}</>}
+ {snapshotState?.notes?.length>0&&<section className="recent22"><small>最近笔记</small>{snapshotState.notes.slice(0,3).map(n=><button key={n.id} title={n.title} data-action="openNote" data-id={n.id}><NotebookText size={14}/><span>{n.title||'未命名笔记'}</span></button>)}</section>}
+ <small className="more22">更多工具</small>{extra.map(navItem(page))}<button data-action="appearance" title="外观与字体"><SunMoon size={17}/><span>外观与字体</span></button></>)
 }
 const snapshot=(s,m)=>s.reports.find(x=>x.mid===m.id)
 const entries=(s,m)=>s.items.filter(i=>i.m===m.id&&i.state!=='已忽略')

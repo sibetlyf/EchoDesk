@@ -202,3 +202,13 @@ body.simple30{background:var(--bg)}
 @media(prefers-reduced-motion:no-preference){body:not(.simple30) .auditGrid article{animation:probeIn .18s ease-out}}
 
 dialog.bigMap30{width:94vw;max-width:94vw;height:92vh;font-size:1.18em;overflow:auto}
+
+#navigation .logo{margin-bottom:10px}
+#navigation .recent22{flex:none;padding:8px 0;border-block:1px solid var(--stroke)}
+#navigation .recent22 button,#navigation button[data-action=noteTool22]{height:2.35em;padding-left:1.15em}
+#navigation .recent22 button span{font-size:.92em;white-space:nowrap}
+#navigation svg{flex-shrink:0}
+#navigation small{display:block;color:var(--sub);font-size:.8em;letter-spacing:.04em;padding:6px 14px}
+#navigation .more22{margin-top:auto}
+.rail #navigation .recent22,.rail #navigation small{display:none}
+@media(max-width:950px){#navigation .recent22,#navigation small{display:none}}
