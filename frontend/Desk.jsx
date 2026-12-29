@@ -113,7 +113,24 @@ function Grid({layout,cols,ids,commit,remove,fold,editing,s,calendar,watch,resiz
 }
 
 
-export function Home({state:s,calendar}){
+// Adapted from Design 30 client.jsx Tabs, HomePage and MediaTile.
+function Tabs({items,active,on}){
+ return <div className="tabs">{Object.entries(items).map(([k,s])=><button key={k} aria-pressed={active===k} onClick={()=>on(k)}>{s}</button>)}</div>
+}
+function Recent30({s,api}){
+ const [type,pick]=useState('all'),[videos,list]=useState([]),[query,Q]=useState(''),[limit,L]=useState(6),[error,E]=useState(false)
+ useEffect(()=>{let ok=true;api('video',{action:'list'}).then(x=>ok&&list(x)).catch(()=>ok&&E(true));return()=>{ok=false}},[api])
+ const media=[...s.meetings.map(x=>({...x,kind:'会议',action:'meeting',excerpt:s.reports.find(y=>y.mid===x.id)?.body||x.status})),
+ ...s.notes.map(x=>({...x,kind:'笔记',action:'openNote',excerpt:x.body})),
+ ...videos.map(x=>({...x,kind:'视频',action:'openVideo23',excerpt:x.summary||x.platform}))]
+ const items=media.filter(x=>(type==='all'||x.kind===type)&&[x.title,x.excerpt].join(' ').toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>String(b.updated||b.created||'').localeCompare(String(a.updated||a.created||'')))
+ return <section className="recent30"><div className="row"><h2>最近记录</h2><Tabs items={{all:'全部',会议:'会议',笔记:'笔记',视频:'视频'}} active={type} on={k=>{pick(k);L(6)}}/><input aria-label="筛选最近记录" placeholder="筛选标题和摘要" value={query} onChange={e=>{Q(e.target.value);L(6)}}/></div>
+ {error&&<small>视频列表暂时不可用</small>}
+ <div className="media30">{items.slice(0,limit).map(x=><button key={x.kind+x.id} data-action={x.action} data-id={x.id}><small>{x.kind}　{String(x.updated||x.created||'').slice(0,10)}</small><strong>{x.title||'未命名'}</strong><span>{String(x.excerpt||'').replace(/[#*_]/g,'').slice(0,155)}</span></button>)}</div>
+ {!items.length&&<small>{media.length?'没有符合筛选条件的记录':'会议、笔记与视频会汇集在这里'}</small>}
+ {items.length>limit&&<button onClick={()=>L(limit+6)}>加载更多</button>}</section>
+}
+export function Home({state:s,calendar,api}){
  const [model,set]=useState(read),[editing,edit]=useState(false),[drawer,show]=useState(''),[prev,before]=useState(null)
  const [watch,signal]=useState(null),[cols,columns]=useState(12),[rev,rebuild]=useState(0)
  const source=useRef(model),wrap=useRef(null),modal=useRef(null),sizing=useRef(null)
@@ -174,6 +191,7 @@ export function Home({state:s,calendar}){
  <Grid key={[cols,rev,...ids].join(':')} ids={ids} layout={source.current} s={s} calendar={calendar} watch={watch} cols={cols} commit={commit} remove={toggle} fold={fold} resize={resize} editing={editing}/>
  {!s.meetings.length&&<div className="start11"><NotebookPen/><div><h3>记录第一场会议</h3><p>导入录音或粘贴文字，纪要卡片就会出现在这里。</p></div><span className="fill11"/>{button('new','导入会议',Upload)}{button('offline','开始记录',Mic,'','soft')}</div>}
  <div className="footer11"><button onClick={()=>show('meetings')}><Plus/>添加会议纪要</button>{button('library','查看会议库',ArrowUpRight)}</div>
+ {!editing&&<Recent30 s={s} api={api}/>}
  <dialog className="picker11" ref={modal} onClose={()=>show('')}><div className="row between"><h2>{drawer==='size'?'调整卡片大小':'添加卡片'}</h2><button onClick={()=>modal.current.close()}>完成</button></div>
  {drawer==='size'?<form ref={sizing} onSubmit={e=>{e.preventDefault();let v=new FormData(e.currentTarget);modify(a=>{a.layouts[cols][target]={...slot,w:+v.get('w'),h:+v.get('h')}});modal.current.close()}}>
  <p>{title(target)}</p><label>宽度（共 {cols} 格）<input type="number" required name="w" defaultValue={slot.w||4} min="3" max={cols}/></label>

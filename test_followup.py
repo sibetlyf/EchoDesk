@@ -28,6 +28,14 @@ class Follow(unittest.TestCase):
  def proposal(self):
     self.add('星河测试报告改由周宁负责，截止日期改到下周三。',20)
     return next(x for x in self.state()['signals'] if x['kind']=='任务调整')
+ def test_split_progress(self):
+    self.add('上次的星河测试报告。',1)
+    self.add('目前进度百分之七十。',3)
+    self.assertTrue(any(x['kind']=='任务进度' and x['target']==self.key for x in self.state()['signals']))
+ def test_split_does_not_cross_speakers(self):
+    self.add('星河测试报告。',1)
+    self.add('目前进度百分之七十。',3,'张扬')
+    self.assertFalse(any(x['kind']=='任务进度' for x in self.state()['signals']))
  def test_handoff(self):
     p=self.add('星河测试报告目前进度百分之七十。',3)
     self.add('星河测试报告进度为百分之三十。',1)

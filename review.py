@@ -13,6 +13,7 @@ mutex=threading.Lock()
 
 def setup(c):
     c.executescript("""
+    create table if not exists reading_copy(mid text primary key references meetings on delete cascade, stamp text, body text);
     create table if not exists rereads(mid text primary key references meetings on delete cascade,
        original text,basis text,proposal text default '[]',phase text,detail text default '',source text,progress int default 0);
     create table if not exists human_items(id integer primary key references items on delete cascade);
@@ -71,6 +72,8 @@ class People:
                 winner,score=speech.identify(v,self.known,self.threshold)
                 r['_direct']=winner
                 r['_similarity']=score
+        elif v is not None and self.known:
+            r['_localMatch']=speech.identify(v,self.known,self.threshold)[0]
         return r
     def resolve(self,rows):
         verdict={}
@@ -90,11 +93,37 @@ class People:
                 score=row.pop('_similarity',None)
                 direct=row.pop('_direct',None)
                 if not direct or name!=direct:name=None
+            direct=row.pop('_localMatch',None)
+            if direct and name and direct!=name:
+                name=None
+                conflict='单段声纹与整组不一致'
             row['score']=score
             if conflict:row['evidence']=conflict
             if name and not row.get('overlap') and (row['evidence']!='重叠或样本不足' or len(self.votes[row['group']])>=2):
                 row.update(speaker=name,evidence='本地声纹 · '+str(len(self.votes[row['group']]))+' 个窗口')
         return rows
+
+def archive_spans(samples,cfg):
+    # Offline Chinese ASR needs context on both sides of short pauses.
+    model=cfg.get('reviewAsr') or cfg.get('asr','')
+    wide=len(samples)>=12*RATE and model.startswith(('paraformer','sensevoice'))
+    if not wide:
+        for a,v in speech.segments(samples,enhance=cfg.get('farGain') and not model.startswith('whisper-')):
+            yield a,a+len(v)
+        return
+    spans=[(a,a+len(v)) for a,v in speech.segments(samples,enhance=cfg.get("farGain",False))]
+    if not spans:return
+    offset=0
+    while offset<len(samples):
+        stop=min(offset+18*RATE,len(samples))
+        if stop<len(samples):
+            lo=stop-6*RATE
+            bins=samples[lo:stop].reshape(60,-1)
+            stop=lo+int(np.argmin((bins*bins).mean(axis=1)))*1600+800
+        active=[(a,b) for a,b in spans if b>offset and a<stop]
+        if active:
+            yield max(offset,active[0][0]-RATE//2),min(stop,active[-1][1]+RATE//2)
+        offset=stop
 
 def aligned(samples,cfg):
     # Cluster on long contexts, then cut VAD segments at speaker changes.
@@ -110,8 +139,8 @@ def aligned(samples,cfg):
         mixed=len(ranks)>1 and ranks[1][1]>.18*(end-start)
         tag=str(ranks[0][0]) if ranks and ranks[0][1]>.42*(end-start) else ''
         return start,end,tag,mixed
-    for offset,chunk in speech.segments(samples,enhance=cfg.get('farGain') and not (cfg.get('reviewAsr') or cfg.get('asr','')).startswith('whisper-')):
-        stop=offset+len(chunk);start=offset
+    for offset,stop in archive_spans(samples,cfg):
+        start=offset
         for l,r in zip(turns,turns[1:]):
             if l.speaker==r.speaker:continue
             cut=int(RATE*(l.end+r.start)/2)

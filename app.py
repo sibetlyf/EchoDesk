@@ -772,6 +772,15 @@ def llm_install():
     return llm_catalog()
 
 
+@app.route("/api/models/punctuation",methods=["GET","POST"])
+def punctuation_model():
+    import punctuation
+    if request.method=='GET':return jsonify(punctuation.status())
+    if request.mimetype=='multipart/form-data':
+        return jsonify(punctuation.start(request.files['file'].stream))
+    if request.json.get('download') is not True:raise ValueError('请选择下载或导入')
+    return jsonify(punctuation.start())
+
 @app.get("/api/models/asr")
 def asr_models():
     return jsonify(items=model_store.list_models())
@@ -1078,11 +1087,21 @@ def review_audio(mid):
     if request.method=='GET':
         with db() as c:
             row=c.execute('select * from rereads where mid=?',(mid,)).fetchone()
-            return jsonify(stamp=engine.snapshot(c,mid),tracks=[t for t in review.tracks if audio_path(mid,t).is_file()],
+            import readable
+            return jsonify(readingPhase=readable.status(mid),readable=readable.read(c,mid),cloud=engine.settings(c).get('cloudReview'),stamp=engine.snapshot(c,mid),tracks=[t for t in review.tracks if audio_path(mid,t).is_file()],
               lines=rows(c,'select * from lines where m=? order by start,id',(mid,)),
               revision=dict(row) if row else None)
     if request.content_length and request.content_length>25*1024**2:raise ValueError('识别结果文件过大')
     d=request.json
+    if d['op']=='reading':
+        import readable,harness
+        with db() as c:
+            cfg=agent.config(c)
+            report=c.execute("select stamp from reports where mid=? and phase='已整理'",(mid,)).fetchone()
+            if not report or report[0].split('/')[0]!=engine.snapshot(c,mid):raise ValueError('请先按当前原稿重新生成纪要')
+            if not harness.enabled(c,mid,cfg):raise ValueError('请先恢复会议 Agent')
+        readable.start(agent,mid,report[0],cfg)
+        return jsonify(ok=True)
     if d['op']=='start':
         second_pass.start(mid,d.get('result'),d.get('track'))
         return jsonify(ok=True)

@@ -38,7 +38,7 @@ DEFAULTS = dict(suggestOnly=False,autoProgress=True,autoTasks=False,planModel=Fa
     asr="sensevoice",
     dictationAsr="sensevoice",
     threshold=0.52,
-    agent=True,styleLocal=False,reviewAudio=True,reviewAsr='',agendaCapture=True,
+    agent=True,styleLocal=False,reviewAudio=True,readingCopy=False,reviewAsr='',agendaCapture=True,
     hotkeys=False,
     diarize=True,farGain=False,
     goal="核对决策，跟进负责人、期限与风险",
@@ -343,7 +343,15 @@ class Agent:
         threading.Thread(target=self.run, args=(mid, stamp, cfg), daemon=True).start()
 
     def run(self, mid, stamp, cfg):
-        try:self.process(mid,stamp,cfg)
+        try:
+            self.process(mid,stamp,cfg)
+            if cfg.get('readingCopy') and cfg['agent']:
+                import readable
+                try:readable.start(self,mid,stamp,cfg)
+                except Exception:
+                    with self.db() as c:
+                        if c.execute('select 1 from meetings where id=?',(mid,)).fetchone():
+                            briefcase.event(c,mid,'中文可读稿','整理中断，已保留原文')
         except Exception as error:
             with self.db() as c:
                 c.execute("update reports set phase='失败，可重试',body=? where mid=? and stamp=?",(str(error)[:160],mid,stamp))

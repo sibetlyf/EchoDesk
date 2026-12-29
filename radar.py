@@ -204,6 +204,16 @@ def route(c,mid,line,speaker,text,allow_event=False,now=None,cfg=None):
         value=progress(phrase)
         if not value:continue
         hit=followup.match(c,mid,line,speaker,phrase,cfg['recall']) if cfg['autoProgress'] and not cfg['suggestOnly'] else None
+        # A pause often separates the topic and percentage into adjacent ASR rows.
+        # Infer only the explicit, named-speaker continuation with no new topic.
+        if (not hit and cfg['autoProgress'] and not cfg['suggestOnly'] and speaker
+            and not re.match('未识别|发言人|对方|未知',speaker)
+            and re.fullmatch(r'(?:这项任务|这个任务|这项|这个)?(?:目前|现在)?(?:进度(?:为|到|达到)?|已经完成|已完成)(?:了)?(?:百分之[零一二三四五六七八九十百两]+|\d+[%％])[。，！ ]*',text.strip())):
+            prev=c.execute('''select p.text,p.speaker,p.track,s.track,p.stop,s.start from lines p join lines s on p.m=s.m
+                where s.id=? and p.start<s.start order by p.start desc,p.id desc limit 1''',(line,)).fetchone()
+            if (prev and prev[1]==speaker and prev[2]==prev[3] and 0<=prev[5]-prev[4]<=16000*4
+                and len(prev[0])<=50 and not re.search(r'取消|不是|和|以及|另|[、？?%％]|百分之|如果|预计|计划|可能',prev[0])):
+                hit=followup.match(c,mid,line,speaker,prev[0],cfg['recall'])
         card('任务进度' if hit else '进度待关联',hit['text'] if hit else phrase,value,target=hit['id'] if hit else None)
 
 def cards(c,mid,key=None):

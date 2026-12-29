@@ -10,6 +10,23 @@ const hints={sensevoice:'中英日韩粤 · 短句优先',tiny:'多语言 · 轻
 const phase={pausing:'暂停中',checking:'试运行中',queued:'等待中',paused:'已暂停',missing:'文件缺失',error:'安装失败'}
 const busy=m=>['downloading','queued','checking','pausing'].includes(m.state)
 const mb=n=>Math.round(n/1048576)+' MB'
+function Punctuation({request}){
+ const [data,D]=useState({}),[busy,B]=useState(false)
+ async function run(body){
+  B(true)
+  try{D(await request('models/punctuation',body))}catch(e){D({error:e.message})}finally{B(false)}
+ }
+ useEffect(()=>{run()},[])
+ useEffect(()=>{if(data.active&&!busy){const handle=setTimeout(()=>run(),1200);return()=>clearTimeout(handle)}},[data,busy])
+ return <details><summary>中文可读稿 · CT-Transformer 标点恢复　{data.ready?'已安装':'可选 62 MB'}</summary>
+ <p>在本机补全中文标点，保留原始录音和逐字稿。安装后在「语音」中开启中文可读稿。</p>
+ {!data.ready&&<><button disabled={busy||data.active} type="button" onClick={()=>run({download:true})}>下载标点模型</button>
+ <label>导入官方 int8 压缩包<input type="file" accept=".bz2" disabled={busy||data.active} onChange={e=>{
+ const file=e.target.files[0];if(!file)return
+ const form=new FormData();form.append('file',file);run(form);e.target.value=''
+ }}/></label></>}
+ {data.active&&<progress value={data.received} max={data.size}/>}<small role="status">{data.error}</small></details>
+}
 export function ModelCenter({settings,request}){
  const [models,setModels]=useState([]),[err,error]=useState('')
  const [choices,choose]=useState({asr:settings.asr,dictationAsr:settings.dictationAsr})
@@ -56,9 +73,9 @@ export function ModelCenter({settings,request}){
     {!usable.some(m=>m.id===choices[key])&&<option disabled value={choices[key]}>{models.length?'模型不可用，请重新选择':'正在检查…'}</option>}
     {usable.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
    </select></label>)}
-  <small>云端转写开启时，会议转录选择用于本地复核。全局听写始终在本机运行。</small>
+  <small>云端转写开启时，会议转录选择用于本地复核。全局听写可单独启用云转写。</small>
   {createPortal(<article className="modelCard">
-   <h2>可选转写模型 · Whisper 与 Paraformer</h2>
+   <h2>可选转写模型 · Whisper 与 Paraformer</h2><Punctuation request={request}/>
    <details className="audition"><summary><ChevronDown size={15}/>用同一段音频对比所选模型</summary>
     <small>选择 30 秒以内的 WAV 或 FLAC 文件。只在本机试转，不创建会议。首次试转包含加载时间。</small>
     <div className="row"><input type="file" aria-label="试转音频" accept=".wav,.flac" disabled={testing} onChange={e=>{setSample(e.target.files[0]);result([])}}/>

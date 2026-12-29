@@ -24,3 +24,4 @@ olefile==0.47
 websocket-client==1.9.0
 yt-dlp==2026.12.12
 imageio-ffmpeg==0.8.2
+cryptography==51.0.1

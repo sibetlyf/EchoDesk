@@ -212,3 +212,20 @@ dialog.bigMap30{width:94vw;max-width:94vw;height:92vh;font-size:1.18em;overflow:
 #navigation .more22{margin-top:auto}
 .rail #navigation .recent22,.rail #navigation small{display:none}
 @media(max-width:950px){#navigation .recent22,#navigation small{display:none}}
+
+/* Design 30 palette, typography and motion */
+body:not(.day){color-scheme:dark;background:#101014;--bg:#101014;--panel:#18181f;--nav:#0b0b0f;--stroke:#30303a;--fg:#f2f1f8;--sub:#a7a6b6;--ac:#c2a4ff;--tint:#302346;--accent:#8142df;--ok:#72d7bd;--shade:#22222b;--warn:#eeb979;--hot:#ff939f;--fs:14px}
+@keyframes enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes enter22{from{opacity:.25;translate:0 4px}}
+@keyframes old25{from{opacity:.45;translate:0 3px}to{opacity:1;translate:0 0}}
+body{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;line-height:1.62}
+.recent30{margin:24px 0}.recent30 .row{gap:14px;flex-wrap:wrap}.recent30 input{margin-left:auto;max-width:230px}
+.recent30 .tabs,#toolbar .switch23{display:inline-flex;align-items:center;border-radius:10px;background:var(--hover);padding:3px;border:1px solid var(--stroke)}
+.recent30 .tabs button,#toolbar .switch23 span{border:0;background:none;color:var(--sub);padding:4px 10px;border-radius:7px}
+.recent30 .tabs [aria-pressed=true],body:not(.simple30) #toolbar .switch23 span+span,body.simple30 #toolbar .switch23 span:first-child{color:var(--ac);background:var(--tint)}
+.media30{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;margin:12px 0}
+.media30 button{display:grid;text-align:left;justify-content:stretch;align-content:start;white-space:normal;padding:16px;gap:8px;border:1px solid var(--stroke);background:var(--panel);border-radius:14px;height:auto;min-width:0}
+.media30 strong,.media30 span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word}
+.media30 small{color:var(--ac)}.media30 span{color:var(--sub);font-weight:400}
+.simple30 .media30{grid-template-columns:1fr;gap:4px}.simple30 .media30 button{padding:10px 14px;grid-template-columns:9em minmax(0,1fr)}.simple30 .media30 span{display:none}
+@media(prefers-reduced-motion:no-preference){.media30 button,.plugins30 article{animation:enter22 .22s ease-out;transition:background .18s,border-color .18s}.media30 button:hover{border-color:var(--ac);background:var(--hover)}dialog[open]>.row,.nbDialog[open] .nbBar{animation:old25 .18s ease-out}#reactPage>.home11{animation:enter .25s ease-out}}

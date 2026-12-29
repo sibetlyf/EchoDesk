@@ -55,7 +55,7 @@ function Calendar({calendar,jump}){
 }
 let calendar, lastJump, pageName, snapshotState
 function renderPage(){
- const ui=pageName==='video'?<VideoNotes state={snapshotState} api={videoApi} openSaved={openSaved}/>:pageName==='hub'?<Home state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
+ const ui=pageName==='video'?<VideoNotes state={snapshotState} api={videoApi} openSaved={openSaved}/>:pageName==='hub'?<Home api={videoApi} state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
  mount('reactPage',ui)
  document.getElementById('reactPage').hidden=!ui
  document.getElementById('legacy').hidden=!!ui

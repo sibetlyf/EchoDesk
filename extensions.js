@@ -2,7 +2,7 @@ import {renderCanvas,closeCanvas,markdown as viewMD} from './workspace.js'
 let api,trail=[],last='',returning=false,seen='',watchKey='',cache=null,clip='',requestId=0
 const $=id=>document.getElementById(id)
 const esc=x=>api.escapeText(x),b=(...x)=>api.button(...x)
-const names={hub:'首页',library:'会议库',calendar:'日程',video:'视频笔记',notes:'私人笔记',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
+const names={hub:'首页',library:'会议库',calendar:'日程',video:'视频笔记',notes:'笔记与知识',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
 const stateMap={lobby:'已返回会议首页',live:'会中信号',running:'运行中',absent:'未运行',possible:'疑似通话',reconnect:'正在重连',ended:'会议结束',waiting:'等候准入'}
 const opt=(v,t,current)=>'<option value="'+esc(v)+'" '+(current===v?'selected':'')+'>'+esc(t)+'</option>'
 function appearance(){
@@ -35,7 +35,7 @@ export function toolbar(page,m,s){
  else if(last&&last!==key&&!returning)trail.push(last)
  last=key;returning=false
  document.body.classList.toggle('simple30',localStorage.echoMode==='simple')
- $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b(document.body.classList.contains('simple30')?'简单':'生动','mode30','','soft')+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
+ $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b('问回声','agentCenter','','soft')+'<button data-action="mode30" class="switch23" aria-label="切换简单或生动布局"><span>简单</span><span>生动</span></button>'+b('速记','capture19','','soft')+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
 }
 export function afterPage(page,m,s,markdown){
  if(page==='meeting'&&m){
@@ -330,6 +330,7 @@ export async function extras(a,id,el){
  case 'hideSignal':case 'linkSignal':case 'saveSignal':{
    const payload=a==='hideSignal'?{op:'hide'}:a==='linkSignal'?{op:'link',target:$('routeTask').value}:{op:'save',title:$('routeTitle').value,due:$('routeWhen').value}
    await json('signals/'+id,payload);$('dialog').close();await api.refresh();api.notify(a==='saveSignal'?'已记入本机日历':a==='linkSignal'?'工作台进度已更新':'已移除');break}
+ case 'reading23':await json('review/'+id,{op:'reading'});await reviewUI(id);break
  case 'review12':await reviewUI(id||mid);break
  case 'adopt12':case 'rerun12':case 'fix12':{
    const data={op:a==='rerun12'?'start':a==='adopt12'?'adopt':'name',stamp:revision12.stamp}
@@ -609,12 +610,13 @@ async function reviewUI(mid){
  const source=newer.length?newer:data.lines
  const names=[...new Set(source.map(v=>v.speaker).filter(Boolean))]
  const busy=r?.phase==='处理中'
- api.popup('全轨复核与认人','<div class="row between"><span class="tag">'+esc((r?.source||'本机')+' · '+(r?.phase||'尚未复核'))+'</span>'+b('刷新','review12',mid,'link')+'</div><p>'+esc(r?.detail||'重新读取全部已保存音轨，按发言时间重新分段和转写。不会将整场录音上传到云端。')+'</p>'+
- (busy?'<progress max="100" value="'+r.progress+'"></progress>':'<div class="row">'+b('本机重新复核','rerun12',mid,'soft')+(r?.phase==='待核对'&&newer.length?b('核对后采用候选稿','adopt12',mid,'primary'):'')+'</div>')+
+ api.popup('全轨复核与认人','<div class="row between"><span class="tag">'+esc((r?.source||'本机')+' · '+(r?.phase||'尚未复核'))+'</span>'+b('刷新','review12',mid,'link')+'</div><p>'+esc(r?.detail||'会后按原始音轨做非流式转写，并在本机核对发言人。')+'</p>'+
+ (busy?'<progress max="100" value="'+r.progress+'"></progress>':'<div class="row">'+b(data.cloud?'云端非流式复核 · 上传录音':'本机重新复核','rerun12',mid,'soft')+(r?.phase==='待核对'&&newer.length?b('核对后采用候选稿','adopt12',mid,'primary'):'')+'</div>')+
  '<div class="row">'+names.slice(0,18).map(n=>'<small class="tag">'+esc(n)+' · '+source.filter(v=>v.speaker===n).length+' 段</small>').join('')+'</div>'+
  (!busy&&data.tracks.length?b('按说话人提取声纹','groupVoice','','soft'):'')+
  (!busy&&data.lines.length?'<details><summary>纠正姓名 · 只影响本场，不登记声纹</summary><select id="sentence12" aria-label="选择原话">'+data.lines.map(v=>opt(v.id,label(v)+'　'+v.text.slice(0,45))).join('')+'</select><div class="row"><input class="fill11" id="person12" placeholder="姓名">'+b('确认标注','fix12',mid,'soft')+'</div><label class="row"><input id="group12" type="checkbox">同时修改同一音轨中相同匿名编号的发言</label></details>':'')+
  (!busy?'<details><summary>导入阿里云非实时识别结果</summary><p>选择对应的单声音轨和百炼返回的 JSON 文件。编号仅用于本次分组，姓名来自本机已授权声纹。请先对齐起始时间。</p><select id="aliTrack" aria-label="源音轨">'+data.tracks.map(t=>opt(t,track(t))).join('')+'</select><input type="file" accept=".json" id="aliResult"><small>读取 transcripts → sentences 的毫秒时间戳及 speaker_id。支持逐轨导入。</small></details>':'')+
+ (!busy&&data.lines.length?'<div class="row">'+(data.readingPhase==='整理中'?'<span>正在校对中文可读稿…</span>':b(data.readable.length?'重新生成可读稿':'生成中文可读稿','reading23',mid,'soft'))+'<small>'+esc(data.readingPhase||'使用当前文本模型，可能产生费用。逐字稿不变。')+'</small></div>':'')+
  '<div id="readModes" class="row"></div><div id="readLines"></div>')
  const file=$('aliResult')
  if(file)file.onchange=async()=>{
@@ -627,7 +629,9 @@ async function reviewUI(mid){
   }catch(e){api.notify(e.message)}
  }
  const modes=$('readModes'),box=$('readLines')
- for(const [name,values] of [['当前逐字稿',data.lines],['复核结果',newer],['最初原稿',original]]){
+ const edits=new Map((data.readable||[]).map(x=>[x.id,x]))
+ const reading=data.lines.filter(x=>edits.has(x.id)).map(x=>({...x,text:edits.get(x.id).text,evidence:edits.get(x.id).method}))
+ for(const [name,values] of [['中文可读稿',reading],['当前逐字稿',data.lines],['复核结果',newer],['最初原稿',original]]){
   if(!values.length)continue
   const choice=document.createElement('button')
   choice.textContent=name+' · '+values.length
@@ -643,7 +647,7 @@ async function reviewUI(mid){
    }
    more()
   }
-  if(name==='复核结果'||modes.children.length===1)choice.click()
+  if((!reading.length&&name==='复核结果')||modes.children.length===1)choice.click()
  }
- if(busy)setTimeout(()=>{if(modes===$('readModes')&&$('dialog').open)reviewUI(mid).catch(e=>api.notify(e.message))},1800)
+ if(busy||data.readingPhase==='整理中')setTimeout(()=>{if(modes===$('readModes')&&$('dialog').open)reviewUI(mid).catch(e=>api.notify(e.message))},1800)
 }
