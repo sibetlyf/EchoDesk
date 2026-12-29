@@ -176,3 +176,11 @@ body,button,input,select,textarea{font-family:"Segoe UI","Microsoft YaHei UI","M
 .day #activeCall{background:white;color:#272333}
 @media(prefers-reduced-motion:no-preference){#activeCall{animation:callIn .22s ease-out}@keyframes callIn{from{opacity:0;transform:translateY(-10px)}}}
 .voiceActions{display:grid;gap:12px;margin:0 0 18px;padding:16px 20px;background:linear-gradient(110deg,#9334e916,transparent);border:1px solid #955aff48;border-radius:16px}.voiceActions .row{flex-wrap:wrap}.voiceActions strong{font-size:1.06em}
+
+#config .speechBubble:not(:empty){margin:10px 0;padding:10px 14px;border-radius:4px 14px 14px;background:color-mix(in srgb,currentColor 8%,transparent);font-size:.92em;line-height:1.65;overflow-wrap:anywhere}
+.speechBubble[data-kind=warn]{color:#cb7223}.speechBubble[data-kind=ok]{color:#14986c}
+@media(prefers-reduced-motion:no-preference){.speechBubble:not(:empty){animation:probeIn .16s ease-out}@keyframes probeIn{from{opacity:0;transform:translateY(-4px)}}}
+
+#config .review30{border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:15px;padding:12px 16px;margin:16px 0;min-width:0}
+.review30 legend{font-weight:650;padding:0 6px}
+.review30:has([name=suggestOnly]:checked) label:not(:has([name=suggestOnly])){opacity:.6}

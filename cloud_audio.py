@@ -56,10 +56,8 @@ def transcribe(samples,cfg):
  return correct(text,cfg)
 
 def correct(text,cfg):
- for line in cfg['dictionary'].splitlines():
-  wrong,sep,right=line.partition('=')
-  if sep and wrong.strip() and right.strip():text=text.replace(wrong.strip(),right.strip())
- return text
+ from reminders import correct as substitute
+ return substitute(text,cfg['dictionary'])
 
 def dashscope(samples,cfg):
  from meeting_stream import pcm
@@ -88,7 +86,18 @@ def dictate(samples,cfg):
   try:return transcribe(samples,cfg)
   except ValueError:
    if not speech.model_store.ready(cfg['dictationAsr']):raise
- return ''.join(speech.transcribe(x,cfg['language'],cfg['dictionary'],cfg['dictationAsr']) for _,x in speech.segments(samples))
+ # Dictation only. Keep speaker boundaries intact in the meeting path.
+ import numpy as np
+ pieces=[]
+ for offset,part in speech.segments(samples,enhance=True):
+  if pieces and offset-end<10500 and offset+len(part)-start<224000:
+   pieces[-1]=np.concatenate([pieces[-1],np.zeros(min(4000,max(0,offset-end)),dtype=np.float32),part])
+  else:
+   start=offset
+   pieces.append(part)
+  end=offset+len(part)
+ raw=''.join(speech.transcribe(x,cfg['language'],'',cfg['dictationAsr']) for x in pieces)
+ return correct(raw,cfg)
 
 def configure_tts(c,cfg,old,data,save):
  if not cfg.get('cloudTTS'):

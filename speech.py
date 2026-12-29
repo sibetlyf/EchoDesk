@@ -182,11 +182,8 @@ def transcribe(samples, language="auto", dictionary="", asr="sensevoice"):
         stream.accept_waveform(RATE, samples)
         model.decode_stream(stream)
         value = stream.result.text.strip()
-        for line in dictionary.splitlines():
-            wrong, sep, right = line.partition("=")
-            if sep and wrong.strip() and right.strip():
-                value = value.replace(wrong.strip(), right.strip())
-        return value
+        from reminders import correct
+        return correct(value,dictionary)
 
 
 def embedding(samples):

@@ -416,7 +416,11 @@ def process(root, key, agent, blocked):
             81: "用中文回答问题。",
             69: "根据指令改写选区，保留事实，只输出改写稿。",
         }[key]
-        if key == 81 and mid:
+        from reminders import parse
+        entries=parse(voice) if key==32 else []
+        if entries:
+            text="\n".join(f"{i}. {when} {title}".strip() for i,(title,when) in enumerate(entries,1))
+        elif key == 81 and mid:
             text = question(agent, cfg, mid, voice)
         else:
             text = engine.chat(cfg, instruction, prompt) or voice

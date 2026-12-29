@@ -21,7 +21,7 @@ BUNDLED = "http://127.0.0.1:"+str(int(os.getenv("ECHO_MODEL_PORT","18764")))
 import providers, semantics, harness
 CLOUD = providers.CLOUD
 REMOTE = (*CLOUD, "compatible")
-DEFAULTS = dict(planModel=False, protocol="chat", semantic=False,
+DEFAULTS = dict(suggestOnly=False,autoProgress=True,autoTasks=False,planModel=False, protocol="chat", semantic=False,
     cloudAudio=False,audioConsent=False,audioURL='',audioModel='',audioAppId='',
     cloudDictation=False,cloudReview=False,fileModel='paraformer-v2',ttsAppId='',
     cloudTTS=False,ttsURL='',ttsModel='',ttsVoice='',
@@ -84,6 +84,8 @@ def settings(c):
 def configure(c, data, save):
     old = settings(c)
     cfg = {k: data.get(k, old[k]) for k in DEFAULTS}
+    for key in ('suggestOnly','autoProgress','autoTasks'):
+        if type(cfg[key]) is not bool:raise ValueError('审核策略需要开关值')
     cfg['planModel']=data.get('planModel',old['planModel'] if old['provider']==cfg['provider'] and old['endpoint']==cfg['endpoint'] else False) is True
     if cfg['format'] not in ('standard','actions','project','custom'):raise ValueError('未知模板')
     if not isinstance(cfg['template'],str) or len(cfg['template'])>1800:raise ValueError('模板最多 1800 字')
@@ -356,9 +358,10 @@ class Agent:
                     lines = c.execute(
                         "select * from lines where m=? order by start,id", (mid,)
                     ).fetchall()
-                    history=minutes.recall(c,mid,lines) if cfg['recall'] and lines else []
-                    docs=briefcase.context(c,mid)['docs'] if cfg['knowledge'] and cfg['recall'] else []
-                    briefcase.event(c,mid,'核对来源',f'{len(lines)} 条发言 · {len(history)} 条历史 · {len(docs)} 篇知识')
+                history,docs,memory=harness.prepare(self,mid,lines,cfg)
+                with self.db() as c:
+                    if not self.valid(c,mid,stamp,cfg):return
+                    briefcase.event(c,mid,'核对来源',f'{len(lines)} 条发言 · {len(history)} 条历史 · {len(docs)} 篇知识 · {len(memory)} 条记忆')
                 body = ""
                 phase = "已整理"
                 if lines:
@@ -376,7 +379,7 @@ class Agent:
                         parts=[]
                         background=""
                         if cfg["provider"]=="bundled":
-                            background=minutes.references(history)+"\n"+"\n".join(d["excerpt"] for d in docs)
+                            background="\n".join([minutes.references(history)[:300],"\n".join(memory)[:280],"\n".join(d["excerpt"] for d in docs)[:310]])
                         for section in groups:
                             with self.db() as c:
                                 if not self.valid(c,mid,stamp,cfg):return

@@ -29,10 +29,48 @@ def setup(c):
       lane text not null, goal text not null, stamp text not null, phase text not null, due real,
       trace text not null default '[]', note integer references notes(id) on delete set null,
       saved integer default 0, created text default(datetime('now','localtime')));
+    create table if not exists live_inputs(
+      run integer references agent_runs(id) on delete cascade,
+      line integer references lines(id) on delete cascade, primary key(run,line));
     create index if not exists agent_work on agent_runs(phase,lane,due);
     create index if not exists agent_recent on agent_runs(mid,id);
     update agent_runs set phase='排队' where phase='执行中';
     """)
+
+
+def prepare(agent,mid,lines,cfg):
+    """Resolve local evidence via short-lived MCP capabilities, before inference."""
+    import minutes, briefcase
+    if not lines or not cfg['recall']:return [],[],[]
+    with agent.db() as c:
+        title=c.execute('select title from meetings where id=?',(mid,)).fetchone()
+        if not title:return [],[],[]
+        query=title[0]+' '+' '.join(r['text'][:120] for r in reversed(lines[-6:]))
+        jobs={}
+        if c.execute("select 1 from meetings where status='已整理' and rowid<(select rowid from meetings where id=?) limit 1",(mid,)).fetchone():
+            jobs['history']=lambda db:minutes.recall(db,mid,lines)
+            if c.execute("select 1 from agent_pins limit 1").fetchone() or c.execute("select 1 from items where state='已确认' limit 1").fetchone():
+                jobs['memory']=lambda db:tools.memory(db,mid,query)
+        if cfg['knowledge'] and c.execute("select 1 from library limit 1").fetchone():
+            jobs['knowledge']=lambda db:briefcase.context(db,mid)['docs']
+        if c.execute('select 1 from report_plan where mid=?',(mid,)).fetchone():
+            jobs['prior_report']=lambda db:[r[0] for r in db.execute('select chosen from report_plan where mid=?',(mid,))]
+    results={}
+    def plan():
+        name=next((n for n in jobs if n not in results),None)
+        return dict(name=name,end=not name)
+    def execute(state,runtime):
+        name=state['name']
+        if name not in results:
+            with agent.db() as c:
+                if not c.execute("select 1 from meetings where id=?",(mid,)).fetchone():return dict(end=True)
+                results[name]=jobs[name](c)
+        return dict(end=False,count=len(results[name]))
+    if jobs:dsh_bridge.LANES[False].run(list(jobs),plan,execute)
+    memory=[r['text'] for r in results.get('memory',[])]
+    prior=set(re.findall(r'\[(\d+)\]',''.join(results.get('prior_report',[]))))
+    memory.extend(r['text'][:160] for r in lines if str(r['id']) in prior)
+    return results.get('history',[]),results.get('knowledge',[]),memory[:8]
 
 
 def enabled(c,mid,cfg):
@@ -51,7 +89,7 @@ def stamp(c,mid,cfg,lane):
     return tools.digest(data)
 
 
-def submit(c,mid,cfg,lane='manual',goal=''):
+def submit(c,mid,cfg,lane='manual',goal='',line=None):
     if not enabled(c,mid,cfg):
         raise ValueError('请先开启并恢复 Agent')
     if not c.execute("select 1 from meetings where id=?",(mid,)).fetchone():
@@ -59,8 +97,13 @@ def submit(c,mid,cfg,lane='manual',goal=''):
     now=time.time()
     if lane=='live':
         # Coalesce bursts without resetting the deadline or starving the first utterance.
-        if c.execute("select 1 from agent_runs where mid=? and lane='live' and phase='排队'",(mid,)).fetchone():
+        pending=c.execute("select id from agent_runs where mid=? and lane='live' and phase='排队'",(mid,)).fetchone()
+        current=c.execute("select id,text from lines where m=? and (? is null or id=?) order by id desc limit 1",(mid,line,line)).fetchone()
+        if not current or not set(local_plan('live',current['text'],[])).intersection(tools.allowed(cfg)):
             return
+        if pending:
+            c.execute('insert or ignore into live_inputs values(?,?)',(pending[0],current[0]))
+            return pending[0]
         goal='会中联动'
     else:
         goal=goal.strip()[:240] or cfg['goal'][:240]
@@ -73,11 +116,16 @@ def submit(c,mid,cfg,lane='manual',goal=''):
     c.execute("""delete from agent_runs where mid=? and lane=? and phase not in ('排队','执行中')
         and id not in (select id from agent_runs where mid=? and lane=? order by id desc limit 15)""",
         (mid,lane,mid,lane))
+    if lane=='live':
+        c.execute('insert into live_inputs values(?,?)',(rid,current[0]))
     (LIVE if lane=='live' else DEEP).set()
     return rid
 
 
 def context(c,row):
+    if row['lane']=='live':
+        rows=c.execute('select text from live_inputs i join lines l on l.id=i.line where i.run=? order by l.id desc limit 16',(row['id'],))
+        return ' '.join(r[0][:400] for r in rows)[:2400]
     title=c.execute("select title from meetings where id=?",(row['mid'],)).fetchone()[0]
     lines=c.execute("select text from lines where m=? order by start desc,id desc limit 6",(row['mid'],))
     return (row['goal']+' '+title+' '+' '.join(r[0][:150] for r in lines))[:800]
@@ -91,12 +139,16 @@ def local_plan(lane,focus,trace):
     if re.search('转交|变更|交接|延期|跨会',focus):picks.append('changes')
     if re.search('上次|之前|历史|延续|记忆|前次',focus):picks+=['memory','history']
     if re.search('资料|文档|清单|文件|《|方案|附件',focus):picks.append('knowledge')
-    if re.search('会议|日程|约|明天|周[一二三四五六日]|复盘',focus):picks.append('calendar')
+    if re.search('日程|约在|约个|明天|周[一二三四五六日]|复盘|开会|点钟',focus):picks.append('calendar')
     if re.search('进度|交接|完成|%|延期|阻塞',focus):picks.append('progress')
+    if lane=='live':
+        if re.search('待办|负责|提交|跟进|提醒|安排|决定|风险|决议|落实|确认|需要|交付',focus):picks.insert(0,'actions')
+        return list(dict.fromkeys(picks))
     if any(x['name']=='memory' and not x['count'] for x in trace):picks.insert(0,'history')
     if any(x['name']=='actions' and x['count'] for x in trace):picks.insert(0,'review')
-    return (['actions']+picks+['memory','progress'] if lane=='live' else
-            picks+['actions','review','memory','transcript'])
+    if lane=='post':
+        return [x for x in picks if x not in ('memory','history','knowledge')]+['actions','review']
+    return picks+['actions','review','memory','transcript']
 
 
 def decide(agent,cfg,focus,options,trace):
@@ -179,6 +231,11 @@ def run(agent,rid,live):
         row,cfg=check(c,agent,rid)
         if not row:return
         names=list(tools.allowed(cfg))
+        if live:
+            names=[n for n in local_plan('live',context(c,row),[]) if n in names][:3]
+    if not names:
+        finish()
+        return
     dsh_bridge.LANES[live].run(names,plan,execute)
     finish()
 

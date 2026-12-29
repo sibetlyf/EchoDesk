@@ -32,6 +32,12 @@ NAME = re.compile(
 
 
 def facts(text, speaker=""):
+    from reminders import parse
+    reminders = parse(text)
+    if reminders:
+        for title, due in reminders:
+            yield "待办", title, speaker, due
+        return
     # Split only independent assignments. Keep a conditional clause attached to its condition.
     if not re.search("如果|假如|除非|待批准|若是",text):
         text=re.sub(r"[，,](?=(?:请|由)?(?:[\u4e00-\u9fff]{2,4}|[A-Za-z]{2,15})(?:负责|跟进|来负责))","；",text)

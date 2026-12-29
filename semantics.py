@@ -46,6 +46,9 @@ def apply(c, mid, rows, raw):
         if key not in rows or not isinstance(quote,str) or not 4 <= len(quote.strip()) <= 600:
             continue
         text = rows[key]
+        if kind=='待办' and '提醒我' in text:
+            import reminders
+            if reminders.parse(text):continue
         if quote not in text:
             continue
         if kind == "提问":

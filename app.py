@@ -208,7 +208,7 @@ def add_line(
         cfg=engine.settings(c)
         engine.semantics.enqueue(c,mid,key,cfg)
         if agent_enabled and phase in ('准备中','录制中') and engine.harness.enabled(c,mid,cfg):
-            engine.harness.submit(c,mid,cfg,'live')
+            engine.harness.submit(c,mid,cfg,'live',line=key)
         return key
 
 
@@ -1210,6 +1210,14 @@ def signal_action(key):
         if not card:raise ValueError('建议已经处理或原文已更新')
         if d['op']=='applyTask':
             followup.apply(c,card,d)
+        elif d['op']=='undoAuto':
+            if card['kind']!='自动确认' or not c.execute(
+                "update items set state='待核对' where id=? and line=? and text=? and state='已确认' and id not in (select id from human_items)",
+                (card['target'],card['line'],card['label'])).rowcount:
+                raise ValueError('任务已变更，请在工作台核对')
+            c.execute('insert or ignore into human_items values(?)',(card['target'],))
+            c.execute('update signal_cards set hidden=1 where id=?',(key,))
+            agent.refresh_tasks(c,card['mid'])
         elif d['op']=='approve':
             radar.approve_change(c,key,d.get('due'))
         elif d['op']=='save':
@@ -1459,8 +1467,27 @@ def audio_test():
         cloud_audio.configure(c,cfg,old,d,False)
         if old['audioURL']==cfg['audioURL']:cloud_audio.private(c,cfg)
         if d.get('audioToken','').strip():cfg['_audioToken']=d['audioToken'].strip()
-    cloud_audio.transcribe(np.zeros(16000,dtype='float32'),cfg)
-    return jsonify(message='语音服务已完成测试请求')
+    import base64, soundfile as sf, time
+    clip=d.get('clip')
+    samples=np.zeros(16000,dtype='float32')
+    if clip:
+        try:
+            if not isinstance(clip,str) or len(clip)>2800000:raise ValueError()
+            with sf.SoundFile(io.BytesIO(base64.b64decode(clip,validate=True))) as wav:
+                if (wav.format!='WAV' or wav.channels>2 or not 8000<=wav.samplerate<=48000
+                    or not .4<=len(wav)/wav.samplerate<=10):raise ValueError()
+                samples=mono(wav.read(dtype='float32'),wav.samplerate)
+            if not np.isfinite(samples).all() or np.max(np.abs(samples))<.001:raise ValueError()
+        except (RuntimeError,ValueError,TypeError):
+            raise ValueError('请选择有声音的 WAV，0.4 到 10 秒，8–48 kHz，单声道或立体声') from None
+    start=time.monotonic()
+    result=cloud_audio.transcribe(samples,cfg)
+    elapsed=round((time.monotonic()-start)*1000)
+    decoded=bool(clip and result and result.strip())
+    message=('识别结果 · '+result.strip()[:240] if decoded else
+        '已连接，未识别到文字。检查模型语种和录音音量。' if clip else
+        '接口已响应，静音不能验证识别质量。可选一段 WAV 再测。')
+    return jsonify(message=message,decoded=decoded,elapsed=elapsed)
 
 
 @app.post("/api/settings/<op>")

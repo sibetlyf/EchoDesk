@@ -73,6 +73,19 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     for path,name in [('audio/test','audioTest'),('tts/test','ttsTest'),('settings/save','saveConfig')]:
         with p.expect_response('**/api/'+path) as resp:action(name)
         assert resp.value.ok,resp.value.text()
+        if name=='audioTest':
+            expect(p.locator('#audioResult')).to_contain_text('静音不能验证')
+            buf=io.BytesIO()
+            with wave.open(buf,'wb') as wav:
+                wav.setparams((1,2,16000,0,'NONE',''))
+                wav.writeframes(b'\\x00\\x10\\x00\\xf0'*8000)
+            p.locator('#probeClip').set_input_files(dict(name='check.wav',mimeType='audio/wav',buffer=buf.getvalue()))
+            expect(p.locator('#audioResult')).to_contain_text('重新测试')
+            action('audioTest')
+            expect(p.locator('#audioResult')).to_contain_text('识别结果')
+            field('audioModel').fill('')
+            expect(p.locator('#audioResult')).to_contain_text('请填写')
+            field('audioModel').fill('whisper-1')
         if name=='ttsTest':expect(p.locator('#ttsSample')).to_be_visible()
     state=api('state')
     assert state['settings']['farGain'] is True
@@ -83,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
         assert all(reply['cloudTTS'] for reply in replies[::2])
     response=p.evaluate("""async()=>{const r=await fetch('/api/assistant',{method:'POST',headers:{'X-Session':document.querySelector('meta[name=session]').content,'Content-Type':'application/json'},body:JSON.stringify({op:'sample',answer:'明天开会。'})});return [r.status,r.headers.get('X-Preview'),(await r.blob()).size]}""")
     assert response[0]==200 and response[1] and response[2]>40000,response
-    assert not errors and seen==['/asr','/tts','/tts','/asr'],(errors,seen)
+    assert not errors and seen==['/asr','/asr','/tts','/tts','/asr'],(errors,seen)
     print('PASS bundled VAD, no local ASR or personal sample, separate credentials, test + saved cloud synthesis and recognition',seen)
     b.close()
 server.shutdown()

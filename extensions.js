@@ -256,7 +256,7 @@ export async function extras(a,id,el){
      chip.onclick=()=>{
        for(const t of tabs.children)t.setAttribute('aria-pressed',String(t===chip))
        box.innerHTML=list.map(s=>{
-         const action=s.kind==='任务调整'?'核对调整':s.kind==='已调整任务'?'查看轨迹':s.note?'打开文档':s.operation?'核对变更':s.kind==='变更待核对'?'查看日历':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程'
+         const action=s.kind==='自动确认'?'撤销确认':s.kind==='任务调整'?'核对调整':s.kind==='已调整任务'?'查看轨迹':s.note?'打开文档':s.operation?'核对变更':s.kind==='变更待核对'?'查看日历':s.event?'查看日程':s.kind.includes('进度')?'核对进度':'安排日程'
          const value=s.operation?(s.original_due.slice(0,16).replace('T',' ')+' → '+(s.operation==='cancel'?'取消':s.value.slice(0,16).replace('T',' ')||'待确认')):s.value.replace('T',' ')
          return '<article class="routeCard"><div class="row between"><span class="tag">'+esc(s.kind)+'</span><small>'+esc(s.note?'来自已共享笔记':value)+'</small></div><h3>'+esc(s.label)+'</h3>'+(s.note?'<blockquote>'+esc(s.value)+'</blockquote>':'')+'<p>'+esc(s.text)+'</p><div class="row">'+b(action,'signal',s.id,'soft')+b('原话','hit',s.mid+':'+s.line,'link')+(s.applied?'':b(s.event?'移出日历':'忽略','hideSignal',s.id,'link'))+'</div></article>'
        }).join('')||'<p>暂时没有需要处理的联动信息。</p>'
@@ -279,6 +279,10 @@ export async function extras(a,id,el){
    break}
  case 'signal':{
    const s=await json('signals/'+id)
+   if(s.kind==='自动确认'){
+     await json('signals/'+id,{op:'undoAuto'})
+     $('dialog').close();await api.refresh();api.notify('已改回待核对');break
+   }
    if(s.kind==='已调整任务'){await extras('trail14',s.target);break}
    if(s.kind==='任务调整'){
      const title='核对任务调整'
