@@ -33,7 +33,8 @@ def verify(p,suffix):
     assert p.locator('body.day').count()==1
     p.locator('nav a[href="#ch5"]').click()
     assert p.url.endswith('#ch5')
-    assert p.locator('pre').count()==2
+    assert p.locator('pre').count()==3
+    assert p.locator('pre').filter(has_text='产品周会').count()==1
     assert not errors,errors
     print('PASS',suffix,'11 chapters, 7 images, search, 390/1024/1440, Esc, theme, anchors')
 with sync_playwright() as pw:

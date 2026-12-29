@@ -4,7 +4,7 @@ import numpy as np
 import soundfile as sf
 import win32crypt
 import pyaudiowpatch as pa
-from scipy.signal import resample_poly
+from resampling import resample
 import packs
 from runtime_paths import MODEL_HOME
 
@@ -31,7 +31,7 @@ def enroll(c,raw,consent):
         x=f.read(dtype='float32',always_2d=True).mean(axis=1)
         if not np.isfinite(x).all() or np.mean(abs(x)>.015)<.08 or np.mean(abs(x)>.99)>.02:
             raise ValueError("音量太小或破音，请调整麦克风距离重录")
-        ref=encode(resample_poly(x,24000,f.samplerate),24000)
+        ref=encode(resample(x,f.samplerate,24000),24000)
     encrypted=win32crypt.CryptProtectData(ref,'EchoDesk-own-voice-1',None,None,None,1)
     c.execute("insert or replace into personal(id,ref) values(1,?)",(encrypted,))
 
@@ -76,7 +76,7 @@ def output(wav,target,valid):
     with pa.PyAudio() as audio:
         dev=next((d for d in cables(audio) if d['id']==target),None)
         if not dev:raise ValueError('指定的虚拟线路已断开，已取消')
-        data=np.repeat(resample_poly(x,dev['rate'],sr)[:,None],dev['channels'],axis=1)
+        data=np.repeat(resample(x,sr,dev['rate'])[:,None],dev['channels'],axis=1)
         block=dev['rate']//20
         stream=audio.open(format=pa.paInt16,channels=dev['channels'],rate=dev['rate'],output=True,output_device_index=dev['index'],frames_per_buffer=block)
         try:

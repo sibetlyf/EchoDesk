@@ -2,6 +2,7 @@ flask==3.0.3
 soundcard==0.4.6
 numpy==1.26.4
 scipy==1.13.1
+soxr==1.2.0
 pywin32==311
 psutil==6.1.1
 requests==2.32.5

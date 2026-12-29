@@ -1,6 +1,11 @@
 # 回声 EchoDesk
 
-**Windows x64 · 1.23.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+**Windows x64 · 1.24.0 本机评估版**　[操作手册](UserGuide.md) · [版本说明](RELEASE.md) · [验收记录](TESTS.md) · [第三方许可](THIRD_PARTY.md)
+
+- 首页可导入同起点的 2 至 8 份独立人声录音，本机按轨检测发言并合并时间线。两场 AliMeeting 四人会议共 60 分 42 秒，独立近讲逐人计分字错率 12.33%，远场单声道按时间计分仍约 33%。输入与计分方式不同，普通系统回放不等于独立近讲。
+- 设置按会议、听写、视频和笔记引导配置。百炼文件复核可选 Paraformer v2 或 Fun-ASR。DSH 可对照本场有效可读稿和原话。
+- NoteGen 官方图表扩展支持隔离渲染，实测 Markmap。未覆盖任意第三方原生扩展及全部第 30 版页面。
+- 桌面版共享 Node 运行时，音频转换改用 SoXR。识别模型按需另装。
 
 - 会后非流式复核支持在较长上下文中寻找低能量切分位置，保留说话人变化边界。可另生成中文可读稿，支持本地 CT-Transformer 标点和受约束的模型校对。原始逐字稿、任务依据不被校对结果覆盖。
 - 任务跟进能识别同一发言人短暂停顿后单独给出的进度，遇到换人、含糊或多个候选时保留核对。
@@ -126,7 +131,7 @@
 
 | 你要做的事 | 在哪里操作 |
 | --- | --- |
-| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.23.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
+| 首次安装或从旧版迁移 | 运行交付目录中的 `EchoDesk-Setup-1.24.0-x64.exe`。1.9.2 可原目录更新。更早版本请先卸载，资料和模型保留。 |
 | 快速了解产品 | 首页 → 新手体验。使用模拟数据，支持跳过和重放，无需录音设备。 |
 | 本地记录多人会议 | 设置 → 本地模型库，先装 speech 和 people。到“语音转写”核对两个音轨、多人分离和会后复核。 |
 | 预约和检测 | 首页 → 加入会议或检测会议。自动加入与自动录音分别设置。第三方客户端仍需登录。 |
@@ -189,11 +194,11 @@ git log --oneline -5
 
 本项目的 Git 根目录是 EchoDesk 自身。Windows 默认隐藏 .git 目录。进入源码工作区后可运行 `git rev-parse --show-toplevel` 查看实际路径，运行 `git log --oneline` 核对提交记录。单独分发的安装包不含 Git 数据。
 
-- 仅查看源码时，解压 `EchoDesk-1.23.0-Source.zip`。
+- 仅查看源码时，解压 `EchoDesk-1.24.0-Source.zip`。
 - 需要提交历史时，在仓库包所在的目录打开 PowerShell，选择一个尚不存在的目标目录执行以下命令。bundle 克隆的 origin 指向本地文件，不会创建 GitHub 仓库。
 
 ```powershell
-git clone .\EchoDesk-1.23.0.bundle .\EchoDesk-source
+git clone .\EchoDesk-1.24.0.bundle .\EchoDesk-source
 git -C .\EchoDesk-source status
 git -C .\EchoDesk-source log --oneline -5
 ```
@@ -227,7 +232,7 @@ node docs/guide.mjs
 .venv/Scripts/python.exe -X utf8 packaging/pack.py
 ```
 
-构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.23.0-x64.exe。
+构建安装包时不嵌入模型。脚本复制本机 Ollama 可执行文件和 CPU 库。安装 [Inno Setup 7](https://jrsoftware.org/isdl.php) 后可通过 ISCC 环境变量指定编译器路径。实际安装入口为 release/EchoDesk-Setup-1.24.0-x64.exe。
 
 ## 生成本机 Release
 

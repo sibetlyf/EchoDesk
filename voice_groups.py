@@ -4,6 +4,7 @@ from collections import defaultdict
 import numpy as np
 import soundfile as sf
 import speech
+from isolated_tracks import TRACKS
 
 RATE=16000
 def candidates(c,mid,path):
@@ -19,7 +20,7 @@ def candidates(c,mid,path):
     bins=defaultdict(list)
     for row in raw:
         t=row['track']
-        if t not in ('mic','system','file'):continue
+        if t not in TRACKS:continue
         if t not in tracks:
             f=path(mid,t)
             tracks[t]=str(f.stat().st_mtime_ns) if f.is_file() else ''

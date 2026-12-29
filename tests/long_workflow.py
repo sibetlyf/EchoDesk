@@ -24,7 +24,7 @@ def run():
             assert fresh!=nid and json.loads(value)['a']==[dict(src=str(fresh)),{}]
             c.execute('delete from notes where id in (?,?)',(nid,fresh))
         print('STUDIO SNAPSHOT PASS')
-    for model in ('paraformer-zh-2023-09-14','sensevoice','cloud','review-True'):
+    for model in ('paraformer-zh-2023-09-14','sensevoice-raw','paraformer-v2','fun-asr','fire-red-raw','cloud','review-True'):
         for i in range(2):
             f=base/f'{model}-{i}.json'
             if not f.exists():continue

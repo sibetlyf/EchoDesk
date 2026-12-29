@@ -6,6 +6,12 @@ New-Item -ItemType Directory -Force -Path "$base/native"|Out-Null
 Copy-Item build/native/* -Destination "$base/native" -Force
 New-Item -ItemType Directory -Force -Path "$base/dsh"|Out-Null
 Copy-Item build/dsh/node.exe,build/dsh/loop.mjs,build/dsh/*LICENSE.txt -Destination "$base/dsh" -Force
+$playwrightNode=Join-Path $base 'playwright/driver/node.exe'
+if(Test-Path -LiteralPath $playwrightNode){
+    if(!(Test-Path -LiteralPath "$base/dsh/node.exe")){throw 'Missing shared Node runtime'}
+    Remove-Item -LiteralPath $playwrightNode
+}
+Copy-Item .venv/Lib/site-packages/soxr-1.2.0.dist-info/licenses -Destination "$base/soxr-licenses" -Recurse -Force
 foreach($pkg in 'soundcard'){
     $license=Get-Item ".venv/Lib/site-packages/$pkg-*.dist-info/licenses/LICENSE"
     Copy-Item -LiteralPath $license.FullName -Destination "$base/$pkg-LICENSE.txt" -Force

@@ -49,6 +49,7 @@ export default function PluginShelf({json,doc}){
     const output=await execute(data,command,prefs,doc,worker)
     write(output)
    }else{
+     window.dispatchEvent(new Event('pluginsChanged'))
      const current=JSON.parse(localStorage.echoTheme23||'null')
      if(current&&!data.some(x=>x.enabled&&x.digest===current.digest))choose(null)
      set(data);T('已安装')
@@ -75,9 +76,10 @@ export default function PluginShelf({json,doc}){
  <input placeholder="搜索已安装插件" value={search} onChange={e=>Q(e.target.value)}/>
  {!list.length&&<p>还没有插件。导入后可查看权限、设置和命令。</p>}
  {list.filter(x=>(x.name+x.id).toLowerCase().includes(search.toLowerCase())).map(p=><article key={p.id}><div className="nbBar"><strong>{p.name}</strong><small>{p.version}</small>
- <button disabled={busy} onClick={()=>act({op:'enable',id:p.id,value:!p.enabled})}>{p.enabled?'停用':p.themes?'启用主题包':'允许读取并启用'}</button>
+ <button disabled={busy} onClick={()=>act({op:'enable',id:p.id,value:!p.enabled})}>{p.enabled?'停用':p.themes?'启用主题包':p.languages?'启用图表':'允许读取并启用'}</button>
  <button disabled={busy} onClick={()=>confirm('移除 '+p.name+' 和偏好？')&&act({op:'delete',id:p.id})}>卸载</button></div>
  <p>{p.description}</p><small>{p.id} · SHA-256 {p.digest.slice(0,16)}</small>
+ {p.languages&&<p>在笔记中插入代码块，语言选择 {p.languages.join(' / ')}，切至「阅读」查看图表。</p>}
  {p.enabled&&p.themes&&<div className="nbBar"><button onClick={()=>choose(null)}>恢复回声配色</button>{p.themes.map(t=><button key={t.name} onClick={()=>choose({digest:p.digest,colors:t})}><span style={{color:t.dark.primary}}>●</span> {t.name}</button>)}</div>}
  {p.fields.map(f=><label key={f.key}><input type="checkbox" disabled={busy} checked={p.prefs[f.key]??f.value} onChange={e=>act({op:'settings',id:p.id,fields:{...p.prefs,[f.key]:e.target.checked}})}/>{f.title}</label>)}
  <div className="nbBar">{p.commands.map(c=><button disabled={busy||!p.enabled||!doc.id} key={c.id} onClick={()=>act({op:'run',id:p.id,digest:p.digest},c.id)}>{c.title}</button>)}</div></article>)}</>}

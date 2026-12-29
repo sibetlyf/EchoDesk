@@ -1,5 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react'
 import {Studio} from './Studio'
+import {Diagram} from './notegen/Diagram'
 import PluginShelf from './PluginShelf'
 import {createPortal} from 'react-dom'
 import {Editor} from '@tiptap/core'
@@ -17,7 +18,30 @@ import {normalizeRecordViewMode,normalizeRecordSortMode} from './notegen/record-
 import {wikiCitationIssues} from './notegen/citations'
 import {Markdown} from './Desk'
 import katex from 'katex'
-function Reader({text}){
+function Reader({text,json}){
+ const [plugins,set]=useState([])
+ useEffect(()=>{
+  let live=true
+  const load=()=>json('note-plugins',{op:'list'}).then(data=>{
+   if(live)set(data.filter(x=>x.enabled&&x.languages))
+  }).catch(()=>{if(live)set([])})
+  if(text.includes('\x60\x60\x60'))load()
+  window.addEventListener('pluginsChanged',load)
+  return ()=>{live=false;window.removeEventListener('pluginsChanged',load)}
+ },[json,text])
+ if(!plugins.length)return <DocumentText text={text}/>
+ const parts=[]
+ let offset=0
+ for(const m of text.matchAll(/^\x60{3}([\w-]+)[ \t]*\r?\n([\s\S]*?)^\x60{3}[ \t]*\r?$/gm)){
+  const plugin=plugins.find(p=>p.languages.includes(m[1]))
+  if(!plugin)continue
+  parts.push(<DocumentText key={'t'+offset} text={text.slice(offset,m.index)}/>,
+    <Diagram key={'r'+m.index} plugin={plugin} language={m[1]} source={m[2]} json={json}/>)
+  offset=m.index+m[0].length
+ }
+ return <>{parts}<DocumentText text={text.slice(offset)}/></>
+}
+function DocumentText({text}){
  return text.split(/^\$\$\s*\n([\s\S]+?)\n\$\$[ \t]*$/gm).map((part,i)=>i%2?
  <div className="nbMath" key={i} dangerouslySetInnerHTML={{__html:katex.renderToString(part,{output:'mathml',displayMode:true,trust:false,throwOnError:false,maxExpand:200,maxSize:20})}}/>:<Markdown key={i} text={part}/>)
 }
@@ -252,7 +276,7 @@ export function Notebook({ctx}){
  <button onClick={()=>clipFile.current.click()}><Paperclip size={14}/>附件</button><input ref={clipFile} type="file" hidden onChange={e=>{const f=e.target.files[0];if(f)run(async()=>insert(await attachment(f)));e.target.value=''}}/>
  <button onClick={()=>run(()=>show('查找替换'))}>查找替换</button><small>{stats.characters} 字 · 约 {stats.readingMinutes} 分钟</small></div>
  {mode==='编辑'&&<Rich source={text} apply={apply}/>}
- {mode==='阅读'&&<article className="nbRead"><Reader text={text.replace(/!\[([^\]]*)\]\(assets\/[^)]*\)/g,'$1')}/><Assets text={text} api={api}/><button onClick={()=>window.print()}>打印 / PDF</button></article>}
+ {mode==='阅读'&&<article className="nbRead"><Reader json={json} text={text.replace(/!\[([^\]]*)\]\(assets\/[^)]*\)/g,'$1')}/><Assets text={text} api={api}/><button onClick={()=>window.print()}>打印 / PDF</button></article>}
  {side&&<aside className="nbSide"><select value={side} onChange={e=>sideSet(e.target.value)}><option value="outline">文章大纲</option>{state.notes.filter(n=>n.id!==doc.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}</select>
  {side==='outline'?(headings.length?headings.map(({line,i})=><button key={i} onClick={()=>{M('源码');requestAnimationFrame(()=>{const start=text.split('\n').slice(0,i).join('\n').length+(i?1:0);field.focus();field.setSelectionRange(start,start+line.length);field.scrollTop=i*25})}}>{line}</button>):<p>使用 # 标记标题</p>):<Markdown text={state.notes.find(n=>String(n.id)===side)?.body||''}/>}</aside>}</>,by('nbTools'))}
  <dialog ref={modal} className="nbDialog" onCancel={e=>{if(!canLeave())e.preventDefault()}} onClose={()=>{P('');recorder.current?.stop()}}><header className="nbBar"><h2>{panel}</h2><button onClick={()=>canLeave()&&modal.current.close()}>关闭</button></header>

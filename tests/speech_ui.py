@@ -40,6 +40,10 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
     def action(name):p.locator(f'[data-action="{name}"]:visible').first.click()
     def field(name):return p.locator(f'#config [name="{name}"]')
     p.locator('#navigation [data-action=settings]').click()
+    for i,tab in enumerate([1,1,0,0]):
+        p.locator('.choices28 button').nth(i).click()
+        assert p.locator(f'#config [data-tab="{tab}"]').is_visible()
+        p.locator('.steps30 button').nth(1).click()
     p.locator('.configTabs [data-id="1"]').click()
     assert not field('farGain').is_checked()
     field('farGain').check()
@@ -51,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
             assert field(prefix+'AppId').input_value()==''
         p.select_option('#'+prefix+'Service','aliyun')
         assert field(prefix+'URL').input_value().startswith('wss://')
+        if prefix=='audio':field('fileModel').select_option('fun-asr')
         if prefix=='tts':
             assert field('ttsVoice').input_value()=='longanyang'
             assert field('ttsModel').input_value()=='cosyvoice-v3-flash'
@@ -88,6 +93,7 @@ with tempfile.TemporaryDirectory() as tmp,run(sys.argv[1] if len(sys.argv)>1 els
             field('audioModel').fill('whisper-1')
         if name=='ttsTest':expect(p.locator('#ttsSample')).to_be_visible()
     state=api('state')
+    assert state['settings']['fileModel']=='fun-asr'
     assert state['settings']['farGain'] is True
     assert state['audioReady'] and state['settings']['cloudTTS'] and '-test-only' not in str(state)
     from concurrent.futures import ThreadPoolExecutor

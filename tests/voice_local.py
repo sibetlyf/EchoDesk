@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
         elapsed=time.perf_counter()-start
         x,sr=sf.read(io.BytesIO(wav),dtype='float32')
         print('seconds',elapsed,'duration',len(x)/sr,flush=True)
-        print(speech.transcribe(voice.resample_poly(x,16000,sr),'zh',''),flush=True)
+        print(speech.transcribe(voice.resample(x,sr,16000),'zh',''),flush=True)
     conn.execute('delete from personal')
     try:voice.synth(db,'你好')
     except ValueError:pass

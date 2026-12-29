@@ -78,3 +78,15 @@ body[data-page=settings] #legacy{max-width:1060px;margin:auto}
 #config .audition input{width:min(350px,100%);font-size:13px}
 #config .audition small{margin:8px 0}
 @media(max-width:850px){.catalogGrid{grid-template-columns:minmax(0,1fr)}}
+
+.intent30 header,.steps30{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.intent30 small{color:var(--muted);white-space:normal;line-height:1.45}
+.choices28{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));gap:12px;margin:12px 0}
+.choices28 button{display:grid;text-align:left;justify-items:start;align-content:start;gap:9px;padding:16px;height:100%;transition:background .18s,border-color .18s,transform .18s}
+.choices28 button:hover,.choices28 button[aria-pressed=true]{background:#9334e918;border-color:#995de8}
+.choices28 svg{color:#a477f2}
+@media(prefers-reduced-motion:no-preference){
+ .choices28 button:hover{transform:translateY(-2px)}
+ .steps30{animation:stepReveal .18s ease-out}
+ @keyframes stepReveal{from{opacity:0;transform:translateY(-4px)}}
+}

@@ -50,6 +50,7 @@ PyYAML==6.0.5
 requests==2.32.5
 requests-toolbelt==1.0.0
 scipy==1.13.1
+soxr==1.2.0
 setuptools==84.2.1
 sherpa-onnx-core==2.0.4
 sherpa_onnx==2.0.4

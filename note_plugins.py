@@ -1,6 +1,10 @@
 """NoteGen desktop ZIP reader. Verified catalog. No extraction or native host execution."""
 import hashlib,io,json,re,zipfile
 
+RENDERERS=frozenset("top.notegen."+name for name in (
+    "markmap","graphviz","vega","wavedrom","nomnoml","abc","dbml","echarts","bpmn","plantuml","d2","excalidraw"))
+
+
 
 import time,base64,requests,threading
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -41,7 +45,7 @@ def catalog(refresh=False):
             url=next((x for x in release['packageUrls'] if x.startswith(ROOT+'packages/')),None)
             perms=release['permissions']
             result.append(dict(id=item['id'],version=release['version'],name=loc['name'],description=loc['description'],
-               permissions=list(perms),compatible=bool(url and ((set(perms)=={'editor.read'} and item['id']=='top.notegen.editor-statistics') or (not perms and item['id']=='top.notegen.themes'))),
+               permissions=list(perms),compatible=bool(url and ((set(perms)=={'editor.read'} and item['id']=='top.notegen.editor-statistics') or (not perms and item['id'] in RENDERERS|{'top.notegen.themes'}))),
                url=url,digest=release['packageSha256']))
         _cache=(min(time.time()+900,index['expiresAt']/1000),result)
         return result
@@ -51,11 +55,11 @@ def market_install(key,digest):
     if not item:raise ValueError('目录已变化或插件不兼容，请刷新')
     raw=fetch(item['url'],3000000)
     if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError('安装包与签名目录不符')
-    pkg=unpack(raw)
+    pkg=unpack(raw,market=True)
     if pkg['id']!=key or pkg['version']!=item['version']:raise ValueError('插件标识或版本与目录不符')
     return pkg
 
-def unpack(raw):
+def unpack(raw,market=False):
     if not 0<len(raw)<=3000000:raise ValueError('请选择 3 MB 以内的插件包')
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         files=z.infolist()
@@ -76,6 +80,19 @@ def unpack(raw):
         if (p['manifestVersion']!=1 or 'desktop' not in p['platforms'] or
             not re.fullmatch(r'[\w.-]{2,100}',p['id'])):raise ValueError('需要 NoteGen 桌面插件 v1')
         perms=p.get('permissions',{})
+        if not perms and market and p['id'] in RENDERERS and not p.get('entry'):
+            renderer,=p['resources']['codeBlockRenderers']
+            assets=renderer['assets']
+            lang=renderer['languages']
+            if not lang or not all(re.fullmatch('[a-zA-Z0-9_-]{1,50}',x) for x in lang):
+                raise ValueError('图表语言无效')
+            loc=json.loads(verified.get('locales/zh-CN.json',b'{}'))
+            def caption(v):return str(loc.get(v.strip('%'),v))[:150]
+            return dict(id=p['id'],name=caption(p['name']),description=caption(p.get('description','')),
+                        version=str(p['version']),commands=[],fields=[],languages=lang,locale={},
+                        script=verified[renderer['script']].decode('utf8'),
+                        assets={a:base64.b64encode(verified[a]).decode() for a in assets},
+                        digest=hashlib.sha256(raw).hexdigest())
         if not perms and p.get('resources',{}).get('themes') and not p.get('entry'):
             loc=json.loads(verified.get('locales/zh-CN.json',b'{}'))
             def name(x):return str(loc.get(x.strip('%'),x))[:100]
@@ -113,6 +130,12 @@ def handle(c,request):
     else:
         d=request.json
         op,key=d.get('op'),d.get('id')
+        if op=='render':
+            row=c.execute('select package from note_plugins where id=? and enabled=1',(key,)).fetchone()
+            if not row or key not in RENDERERS:raise ValueError('请先启用图表插件')
+            pkg=json.loads(row[0])
+            if d.get('language') not in pkg.get('languages',[]):raise ValueError('图表格式不支持')
+            return dict(script=pkg['script'],assets=pkg['assets'])
         if op=='market':return catalog(bool(d.get('refresh')))
         if op=='install':
             pkg=market_install(key,d.get('digest'))
@@ -131,5 +154,6 @@ def handle(c,request):
     for row in c.execute('select * from note_plugins order by id'):
         p=json.loads(row['package'])
         del p['script'],p['locale']
+        p.pop('assets',None)
         result.append(dict(p,enabled=bool(row['enabled']),prefs=json.loads(row['settings'])))
     return result

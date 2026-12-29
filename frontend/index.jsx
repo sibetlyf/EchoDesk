@@ -10,7 +10,8 @@ import {useRecordingTime} from './yogurt/RecordingTime'
 import {publish} from './meter'
 import './workspace.css'
 import {ModelCenter,asrName,LanguageCatalog} from './ModelCenter'
-export function modelView(settings,request){mount('llm-store',<LanguageCatalog request={request}/>);mount('model-center',<ModelCenter settings={settings} request={request}/>)}
+import {Choices28} from './SettingsFlow'
+export function modelView(settings,request){mount('choices28',<Choices28/>);mount('llm-store',<LanguageCatalog request={request}/>);mount('model-center',<ModelCenter settings={settings} request={request}/>)}
 
 const roots=new Map(),elements=new Map()
 function mount(id,ui){

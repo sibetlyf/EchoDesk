@@ -6,6 +6,17 @@ from unittest.mock import patch
 
 class Reading(unittest.TestCase):
     setUp=test_harness.Flow.setUp
+    def test_reading_tool(self):
+        import harness_tools,harness
+        self.assertIn('reading',harness.local_plan('manual','查看可读稿',[]))
+        with app.db() as c:
+            c.execute("insert or replace into reading_copy values(?,?,?)",('b',engine.snapshot(c,'b'),json.dumps([dict(id=self.new,text='整理稿')])) )
+            hits=harness_tools.reading(c,'b','整理稿')
+            self.assertEqual(hits[0]['line'],self.new)
+            c.execute("update lines set text='修改' where id=?",(self.new,))
+            self.assertFalse(harness_tools.reading(c,'b','整理稿'))
+        self.assertFalse(readable.safe('我们昨天讨论之后决定批准这批物资采购。','我们昨天讨论之后决定暂缓这批物资采购。'))
+
     def test_guard(self):
         rows=[dict(id=1,text='我们暂定下周交付二十台样机。'),dict(id=2,text='不要把评审时间安排在明天上午。'),dict(id=3,text='呃，我们今天开始核对星河项目的交付清单')]
         reply={'1':'我们确认下周交付二十台样机。','2':'要把评审时间安排在明天上午。','3':'我们今天开始核对星河项目交付清单。'}

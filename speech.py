@@ -1,13 +1,12 @@
 import threading
 import model_store
 import functools
-import math
 
 from runtime_paths import ROOT
 import numpy as np
 
 import sherpa_onnx as so
-from scipy.signal import resample_poly
+from resampling import resample
 
 MODELS = model_store.BASE
 RATE = 16000
@@ -85,8 +84,7 @@ def mono(samples, rate):
     if samples.ndim == 2:
         samples = downmix(samples)
     if rate != RATE:
-        divisor = math.gcd(rate, RATE)
-        samples = resample_poly(samples, RATE // divisor, rate // divisor)
+        samples = resample(samples, rate, RATE)
     return np.ascontiguousarray(samples, dtype="float32")
 
 

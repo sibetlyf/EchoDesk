@@ -67,6 +67,19 @@ def transcript(c,mid,q):
             sorted(rows,key=lambda x:-rank(q,x['text']))[:4]]
 
 
+@tool('reading','可读稿对照')
+def reading(c,mid,q):
+    import readable
+    revised={r['id']:r['text'] for r in readable.read(c,mid)}
+    if not revised:return []
+    rows=c.execute('select m,id as line,text from lines where m=? order by start',(mid,))
+    candidates=[r for r in rows if r['line'] in revised]
+    def score(r):
+        return rank(q,revised[r['line']])
+    return [line_ref(r,'原话 '+r['text'][:145]+' ／ 可读稿 '+revised[r['line']][:145])
+            for r in sorted(candidates,key=score,reverse=True)[:4]]
+
+
 @tool('actions','任务与决议')
 def actions(c,mid,q):
     rows=c.execute("""select i.*,l.m from items i join lines l on i.line=l.id where l.m=?

@@ -8,11 +8,15 @@ import soundfile as sf
 import speech,engine,briefcase,cloud_audio,file_speech
 from speech import RATE
 
-tracks=('mic','system','file')
+import isolated_tracks
+tracks=isolated_tracks.TRACKS
 mutex=threading.Lock()
 
 def setup(c):
     c.executescript("""
+    create table if not exists participant_tracks(
+       mid text references meetings(id) on delete cascade,track text,name text,
+       primary key(mid,track));
     create table if not exists reading_copy(mid text primary key references meetings on delete cascade, stamp text, body text);
     create table if not exists rereads(mid text primary key references meetings on delete cascade,
        original text,basis text,proposal text default '[]',phase text,detail text default '',source text,progress int default 0);
@@ -305,9 +309,14 @@ class Review:
                 cloud_audio.private(c,cfg)
             m=c.execute('select status from meetings where id=?',(mid,)).fetchone()
             if not m or m[0] not in (('已整理','已中断') if manual else ('录制中','已暂停','收尾中','转写中')):raise ValueError('会议不在可复核状态')
-            if not manual and not cfg['reviewAudio']:return False
+            names=dict(c.execute('select track,name from participant_tracks where mid=?',(mid,)))
+            if names:
+                if cloud is not None:raise ValueError('独立人声轨仅使用本机转写')
+                cfg['cloudReview']=False
+            if not names and not manual and not cfg['reviewAudio']:return False
             if cloud is not None and track not in tracks:raise ValueError('请指定原始音轨')
             paths={t:self.path(mid,t) for t in tracks if (cloud is None or track==t) and self.path(mid,t).is_file()}
+            if names and set(names)!=set(paths):raise ValueError("独立录音不完整")
             if not paths:raise ValueError('未找到对应的录音文件')
             original=[dict(x) for x in c.execute('select * from lines where m=? order by start,id',(mid,))]
             c.execute("""insert into rereads(mid,original,source,phase) values(?,?,?,'处理中') on conflict(mid) do update set
@@ -329,14 +338,23 @@ class Review:
                 fallback=False
                 if cloud is None and not remote and not speech.model_store.ready(local):
                     raise ValueError('尚未安装本机复核模型，保留实时原稿，未上传录音')
-                for i,(t,path) in enumerate(paths.items()):
+                with self.db() as conn:
+                    names=dict(conn.execute('select track,name from participant_tracks where mid=?',(mid,)))
+                def report(fraction):
+                    nonlocal last
+                    while self.active():time.sleep(.25)
+                    pct=int(fraction*99)
+                    if pct>last:
+                        with self.db() as c:c.execute("update rereads set progress=? where mid=?",(pct,mid))
+                        last=pct
+
+                pending=paths.items()
+                if names:
+                    proposed=isolated_tracks.decode(paths,names,cfg,report)
+                    pending=()
+                for i,(t,path) in enumerate(pending):
                     def progress(fraction):
-                        nonlocal last
-                        while self.active():time.sleep(.25)
-                        pct=int((i+fraction)*99/len(paths))
-                        if pct>last:
-                            with self.db() as c:c.execute("update rereads set progress=? where mid=?",(pct,mid))
-                            last=pct
+                        report((i+fraction)/len(paths))
                     result=cloud
                     if remote:
                         def check():
@@ -353,7 +371,8 @@ class Review:
                             fallback=True
                             result=None
                     proposed.extend(process(path,t,cfg,people,progress,result))
-                people.resolve(proposed);proposed.sort(key=lambda v:v['start'])
+                if not names:people.resolve(proposed)
+                proposed.sort(key=lambda v:v['start'])
             with self.db() as c:
                 c.execute("begin immediate")
                 if engine.snapshot(c,mid)!=stamp or known!=self.profiles(c):raise ValueError('原稿或声纹库已变更，请重新复核')

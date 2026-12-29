@@ -51,3 +51,5 @@
 .studio30 .layer30 :is(strong,small,select,textarea,details){display:block;width:100%;margin:6px 0}
 .studio30 button[aria-pressed=true]{background:var(--tint);color:var(--ac);outline:1px solid var(--ac)}
 @media(max-width:820px){.studio30 .grid25{grid-template-columns:1fr}.studio30 .plane25{height:44vh}}
+
+.diagram24{margin:18px 0;padding:16px;border:1px solid var(--stroke);border-radius:12px;overflow:auto}.diagram24 figcaption{display:flex;justify-content:space-between;align-items:center;color:var(--sub)}.diagram24 img{display:block;max-width:100%;margin:16px auto}

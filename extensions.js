@@ -604,7 +604,7 @@ async function reviewUI(mid){
  const data=await api.json('review/'+mid)
  revision12=data
  const r=data.revision,original=JSON.parse(r?.original||'[]'),newer=JSON.parse(r?.proposal||'[]')
- const track=t=>({mic:'麦克风',system:'系统回放',file:'文件'}[t]||'手记')
+ const track=t=>t.startsWith('person')?'人声轨 '+t.slice(6):({mic:'麦克风',system:'系统回放',file:'文件'}[t]||'手记')
  const time=v=>Math.floor(v.start/960000)+':'+String(Math.floor(v.start/16000)%60).padStart(2,'0')
  const label=v=>track(v.track)+' · '+time(v)+' · '+(v.speaker||'未识别')
  const source=newer.length?newer:data.lines

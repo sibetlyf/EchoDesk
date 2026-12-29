@@ -92,7 +92,7 @@ import cloud_audio
 
 def verify(text,wav,cfg=None):
     x,sr=sf.read(io.BytesIO(wav),dtype='float32')
-    samples=voice.resample_poly(x,16000,sr)
+    samples=voice.resample(x,sr,16000)
     actual=cloud_audio.transcribe(samples,dict(cfg,dictionary='',language='zh')) if cfg else speech.transcribe(samples,'zh','')
     if norm(actual)!=norm(text):raise ValueError('回听识别与批准文本不一致，已阻止代答。请试听或调整措辞后重试')
 

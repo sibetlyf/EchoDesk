@@ -28,7 +28,7 @@ def start(agent,mid,stamp,cfg):
                     for k in list(jobs):
                         if k!=mid and jobs[k]!='整理中':jobs.pop(k);break
     threading.Thread(target=work,daemon=True).start()
-facts=re.compile(r'[0-9]+(?:[.:/-][0-9]+)*%?|[a-zA-Z]+|[一二三四五六七八九十百千万亿零两]+|不|未|否|没|取消|同意|反对|可能|暂定|延期|必须|建议|计划|预计|确认|拒绝|待定|已完成|明天|今天|下周')
+facts=re.compile(r'[0-9]+(?:[.:/-][0-9]+)*%?|[a-zA-Z]+|[一二三四五六七八九十百千万亿零两]+|不|未|否|没|取消|同意|反对|可能|暂定|延期|必须|建议|计划|预计|确认|拒绝|待定|已完成|明天|今天|下周|昨天|后天|本周|上周|完成|暂停|推迟|通过|驳回|顺延|禁止|无需|撤回|批准|暂缓|周[日天]|[年月日号点分秒元万]')
 def plain(text):
     return re.sub(r'[\W_]','',text).casefold()
 

@@ -135,6 +135,7 @@ def context(c,row):
 def local_plan(lane,focus,trace):
     picks=[]
     if re.search('发言人|谁说|说话人|声纹',focus):picks.append('speakers')
+    if lane=='manual' and re.search('可读稿|校对稿',focus):picks.append('reading')
     if re.search('改期|入会|预约',focus):picks.append('schedule')
     if re.search('代答|提问|回复',focus):picks.append('questions')
     if re.search('转交|变更|交接|延期|跨会',focus):picks.append('changes')

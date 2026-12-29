@@ -148,7 +148,7 @@ def profiles(c):
 
 
 def audio_path(mid, track):
-    if track not in ("mic", "system", "file") or len(mid) != 32 or not mid.isalnum():
+    if track not in review.tracks or len(mid) != 32 or not mid.isalnum():
         abort(400)
     return DATA / (mid + "-" + track + ".wav")
 
@@ -279,6 +279,9 @@ def process_file(mid, tracks):
     with db() as c:
         cfg = cloud_audio.private(c,engine.settings(c))
     try:
+        if any(track.startswith('person') for track in tracks):
+            second_pass.start(mid,manual=False)
+            return
         if cfg.get('cloudReview') and cfg.get('reviewAudio') and second_pass.start(mid,manual=False):return
         require_speech(cfg)
         for track in tracks:
@@ -655,6 +658,19 @@ def local_only():
         abort(403)
 
 
+@app.get("/renderer-frame")
+def renderer_frame():
+    # Empty opaque origin. Only an explicit renderer request transfers one code block.
+    return """<!doctype html><meta charset=utf-8><script>
+    addEventListener('message',async event=>{
+      if(event.source!==parent||!event.ports[0])return
+      const url=URL.createObjectURL(new Blob([event.data.script],{type:'text/javascript'}))
+      try{await import(url);event.ports[0].postMessage('loaded')}
+      finally{URL.revokeObjectURL(url)}
+    },{once:true})
+    </script>"""
+
+
 @app.after_request
 def protect(response):
     response.headers["Cache-Control"] = "no-store"
@@ -662,6 +678,13 @@ def protect(response):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'"
     )
+    if request.path=="/renderer-frame":
+        response.headers.pop("X-Frame-Options",None)
+        response.headers["Content-Security-Policy"]=(
+            "sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; "
+            "script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; style-src 'unsafe-inline'; "
+            "img-src data: blob:; worker-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'")
+        return response
     if request.path=="/note-worker.js":
         response.headers["Content-Security-Policy"]="default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'"
     if request.path=="/guide.html":
@@ -957,6 +980,35 @@ def state():
         return jsonify({key:value for key,value in result.items() if value is not None or key in ('recording','connection')})
 
 
+@app.post("/api/participant-recordings")
+def participant_recordings():
+    import isolated_tracks
+    files=request.files.getlist("tracks")
+    labels=request.form.getlist("names")
+    if not 2<=len(files)<=8 or len(labels)!=len(files):
+        raise ValueError("请选择 2 至 8 份从同一时刻开始的录音")
+    labels=[v.strip()[:36] or f"发言人 {i+1}" for i,v in enumerate(labels)]
+    if len(set(labels))!=len(labels):raise ValueError("不同轨道需要不同的发言人名称")
+    mid=uuid.uuid4().hex
+    paths={k:audio_path(mid,k) for k in isolated_tracks.CHANNELS[:len(files)]}
+    try:
+        for upload,path in zip(files,paths.values()):
+            convert(upload.stream,path)
+        sizes=[sf.info(str(p)).frames for p in paths.values()]
+        if max(sizes)-min(sizes)>RATE or min(sizes)<RATE:
+            raise ValueError("请使用同起点、时长相差不超过一秒的录音")
+        with db() as c:
+            title=request.form.get("title","").strip()[:150] or "多人分轨会议"
+            c.execute("insert into meetings(id,title,status) values(?,?,'转写中')",(mid,title))
+            c.executemany("insert into participant_tracks values(?,?,?)",
+                          [(mid,k,n) for k,n in zip(paths,labels)])
+    except Exception:
+        for path in paths.values():path.unlink(missing_ok=True)
+        raise
+    threading.Thread(target=process_file,args=(mid,list(paths)),daemon=True).start()
+    return jsonify(id=mid)
+
+
 @app.post("/api/meeting")
 def create():
     global current
@@ -1088,7 +1140,7 @@ def review_audio(mid):
         with db() as c:
             row=c.execute('select * from rereads where mid=?',(mid,)).fetchone()
             import readable
-            return jsonify(readingPhase=readable.status(mid),readable=readable.read(c,mid),cloud=engine.settings(c).get('cloudReview'),stamp=engine.snapshot(c,mid),tracks=[t for t in review.tracks if audio_path(mid,t).is_file()],
+            return jsonify(readingPhase=readable.status(mid),readable=readable.read(c,mid),cloud=engine.settings(c).get('cloudReview') and not c.execute('select 1 from participant_tracks where mid=?',(mid,)).fetchone(),stamp=engine.snapshot(c,mid),tracks=[t for t in review.tracks if audio_path(mid,t).is_file()],
               lines=rows(c,'select * from lines where m=? order by start,id',(mid,)),
               revision=dict(row) if row else None)
     if request.content_length and request.content_length>25*1024**2:raise ValueError('识别结果文件过大')
@@ -1171,12 +1223,12 @@ def control(mid, op):
             if op == "delete" and meeting["status"] in ("已整理", "已中断", "准备中"):
                 c.execute("delete from meetings where id=?", (mid,))
                 c.commit()
-                for track in ("file", "mic", "system"):
+                for track in review.tracks:
                     audio_path(mid, track).unlink(missing_ok=True)
                 return jsonify(ok=True)
             if op == "resumeFile" and meeting["status"] == "已中断":
                 tracks = [
-                    t for t in ("file", "mic", "system") if audio_path(mid, t).exists()
+                    t for t in review.tracks if audio_path(mid, t).exists()
                 ]
                 if not tracks:
                     raise ValueError("未找到可补转的音轨")
