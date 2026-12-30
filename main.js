@@ -154,12 +154,12 @@ function meeting(){
  (['已中断','已整理','复核中'].includes(m.status)?'<div class="row">'+button('非流式复核与中文可读稿','review12',m.id,'soft')+button('提取说话人声纹','groupVoice','','soft')+'</div>':'')+
  (m.status==='已中断'?button('配置转写服务','speechSettings','','soft'):'')+
  (m.error&&!(state.connection&&['通话信号中断，等待重连','通话恢复，仍保留手动暂停'].includes(m.error))?'<p class="warn">'+escapeText(m.error)+'</p>':'')+
- (state.settings.cloudAudio?'<small class="warn">云端转写已启用 · 会议音频将发送至配置的语音服务</small>':'')+'<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
+ '<div id="pulse11" role="status"></div><div id="reviewInfo"></div><div id="signalNotice"></div><div id="answerTip" aria-live="polite"></div><small id="joinStatus" data-phase="'+(state.connection?.phase||'')+'">'+escapeText(callProgress())+'</small><div id="levels"></div><div id="insights12" class="row"></div><div class="row tabs">'+[['transcript','逐字稿'],['report','纪要'],['questions','问答'],['private','笔记'],['actions','事项']].map(([k,v])=>button(v,'pane',k)).join('')+'</div><section data-pane="transcript">'+
  (['准备中','录制中','已暂停'].includes(m.status)?'<article><textarea id="manual" placeholder="补充会议发言，例如 周宁：我明天提交报告。">'+escapeText(roomDraft)+'</textarea>'+button('添加发言','append')+'</article>':'')+
  '<div class="row"><h2>会议原文</h2>'+button('会中提问','ask')+button('最近三句','recent')+'</div>'+
  '<div class="row"><label class="grow"><input id="find" placeholder="在逐字稿中查找"></label>'+button('下一处','find')+'</div><div id="partial" aria-live="polite"></div><div class="row range13"></div><div id="lines"></div><div class="row range13"></div></section>'+
  '<div id="agentPanel">'+roomPanel()+'</div><div data-pane="private" class="panel"><h2>私人笔记</h2><textarea id="note" placeholder="仅保存到本机，不进入纪要">'+escapeText(noteDraft??m.note)+'</textarea><div class="row">'+button('保存笔记','note')+button('语音输入','dictate')+'</div></div>'+
- '<section data-pane="actions"><h2>会议助手 · 自动提取</h2><p class="muted">已同步到工作台，核对后可导出。</p><div id="insights"></div></section>'
+ '<section data-pane="actions"><h2>会议助手 · 自动提取</h2><div id="insights"></div></section>'
 }
 const rangeLength=120
 let rangeAnchor=null
@@ -333,7 +333,7 @@ function noteConnections(note){
 }
 function notePage(){
  const note=editingNote
- return heading('笔记','私人笔记 · 本机存储',button('视频摘录','video','','soft')+button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
+ return heading('笔记',state.settings.minimal?'':'私人笔记 · 本机存储',button('知识库','knowledge12','','soft')+button('视频摘录','video','','soft')+button('导入文档','readOffice','','soft')+button('新建笔记','newNote','','primary'))+
  '<div id="nbHost"></div><div class="noteGrid"><section><input id="noteFilter" placeholder="搜索笔记"><div id="noteList">'+noteList('')+'</div></section><section class="panel">'+
  (note?'<form id="editor"><input name="title" id="noteTitle" placeholder="笔记标题" value="'+escapeText(note.title)+'"><label>关联会议<select name="meeting">'+option('','独立笔记',note.meeting)+state.meetings.map(m=>option(m.id,m.title,note.meeting)).join('')+'</select></label><div id="nbTools" class="nb"></div><textarea id="note" name="body" placeholder="写下重点，或使用语音输入…">'+escapeText(note.body)+'</textarea></form><div class="row">'+button('保存笔记','saveNote','','primary')+button('笔记导图','noteMap18')+button('预览与导出','showOffice')+button('版本历史','versions')+button('语音输入','dictate')+button('选区问答与修改','noteBot12','','soft')+button('润色','polish')+button(state.shared?.includes(note.id)?'移出知识库':'加入知识库','share12')+(note.id?button('删除','removeNote','','danger'):'')+'</div><small id="saved">'+(note.updated?'更新于 '+note.updated:'')+'</small><div id="noteConnections">'+noteConnections(note)+'</div>':empty('选择或新建一条笔记'))+'</section></div>'
 }
@@ -443,15 +443,15 @@ function roomPanel(){
  }).join('')
  const latest=state.suggestions?.[0]
  const missing=tasks.filter(t=>!t.due||!t.owner)
- const prompts=missing.slice(0,3).map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
+ const prompts=state.settings.minimal?'':missing.slice(0,3).map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
  return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
- (state.paused?'已暂停自动整理':(prompts||'<p class="muted">'+(state.lines.length?'已检查 '+state.lines.length+' 条发言':'等待发言或文字记录')+'</p>'))+
+ (state.paused?'已暂停自动整理':prompts)+
  signalView()+ (latest&&!state.paused?replyCard(latest,mid):'')+
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
  (state.followups?.length?'<h3>同主题或同负责人 · 上次未完成</h3>'+state.followups.map(i=>'<p>'+escapeText([i.owner,i.text,i.due].filter(Boolean).join(' · '))+button('查看来源','hit',i.m+':'+i.line,'link')+'</p>').join(''):'')+
- (report?'<span class="tag">'+escapeText(report.phase)+'</span><div class="text summary">'+escapeText(report.body)+'</div>':'')+
+ (report?'<div class="text summary">'+escapeText(report.body)+'</div>':'')+
  '<div class="row">'+(m.status==='已整理'?button(report?'重新整理':'生成纪要','runAgent'):'')+(report?.phase==='已整理'?(report.nid?button('打开纪要笔记','openNote',report.nid):button('存为笔记','reportNote'))+button('纪要导图','meetingMap18')+button('章节与要点','chapters30')+button('导出纪要','showOffice',mid)+button('朗读','speak'):'')+'</div></div>'+
- '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。临时字幕不会作为依据。回答可能有误，请点来源核对。助手不会代你发言或发送消息。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
+ '<div data-pane="questions" class="panel"><div class="row between"><h2>会中问答</h2>'+button('语音提问','voiceAsk','','link')+'</div><div class="guide12">可以问本场结论、风险和负责人。</div><textarea id="askText" placeholder="刚才决定了什么？">'+escapeText(askDraft)+'</textarea><div class="row">'+button('提问','askNow','','primary')+button('待办有哪些？','quickQuestion')+'</div><div id="thread">'+threadView()+'</div></div>'+
  '<div class="row" data-pane="private">'+button('摘入收件箱','capture19',mid,'soft')+button('新建关联笔记','newNote',mid,'link')+linked.map(n=>button(n.title,'openNote',n.id,'link')).join('')+'</div>'
 }
 function threadView(){
@@ -472,6 +472,10 @@ async function askNow(q){
 }
 function onPage(){
  if(page==='settings'){
+  if(state.settings.minimal)for(const k of ['agent','suggestOnly','autoProgress','autoTasks','agendaCapture','recall','knowledge','archive','semantic','planModel','reviewAudio','diarize']){
+   const field=$('config')?.elements.namedItem(k)
+   if(field){field.disabled=true;field.title='由极简模式管理'}
+  }
   switchConfig(configTab)
   modelView(state.settings,json)
   providerChanged()
@@ -649,15 +653,22 @@ async function extra(action,id){
  if(action==='askNow'||action==='quickQuestion')return askNow(action==='quickQuestion'?'待办有哪些？':$('askText').value)
 }
  
+function renderReviewError(){
+ const el=$('reviewInfo')
+ if(!el)return
+ const r=state.revision?.[0]
+ el.textContent=['未采用','中断','失败'].includes(r?.phase)?r.detail||'会后复核失败':''
+ el.hidden=!el.textContent
+}
 function render(){
  notebookView(null)
  toolbar(page,current(),state);
  document.body.dataset.page=page
  clearAgenda()
- $('legacy').innerHTML=page==='board'?board():['library','hub','video'].includes(page)?'':page==='settings'?settingsPage():page==='notes'?notePage():
+ $('legacy').innerHTML=page==='board'?board():['library','hub','video','agentCenter'].includes(page)?'':page==='settings'?settingsPage():page==='notes'?notePage():
  page==='calendar'?calendarPage():page==='voice'?voicePage():page==='search'?heading('跨会检索','根据关键词查找本机会议原文')+searchBox():meeting()
  pageView(page,state,json,async saved=>{state.notes=[saved,...state.notes.filter(n=>n.id!==saved.id)];await act('openNote',String(saved.id))})
- if(page==='meeting'&&current())updateMeeting()
+ if(page==='meeting'&&current()){updateMeeting();renderReviewError()}
  if(page==='notes'){
   if(editingNote?.id)sessionStorage.noteTabs=JSON.stringify([editingNote.id,...JSON.parse(sessionStorage.noteTabs||'[]').filter(id=>id!==editingNote.id)].slice(0,6))
   notebookView({api,json,read:()=>state,save:saveNote,act,notify,current:()=>editingNote,
@@ -687,8 +698,8 @@ async function refresh(full=true){
  if(page==='meeting'){
   if(old.recordOnly!==state.recordOnly||old.meetings.find(m=>m.id===mid)?.status!==current()?.status||old.reports!==state.reports){render();return}
   answerView()
-  if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length+'　'+state.signals[0].kind+'　'+state.signals[0].label.slice(0,28),'allSignals','','soft'):''
-  if($('reviewInfo')&&state.revision?.length){const r=state.revision[0];$('reviewInfo').textContent=r.source+' · '+r.phase+' '+r.progress+'%　'+r.detail}
+  if($('signalNotice'))$('signalNotice').innerHTML=state.signals?.length?button('会议联动 · '+state.signals.length,'allSignals','','soft'):''
+  renderReviewError()
   if($('joinStatus')){
    $('joinStatus').textContent=callProgress()
    $('joinStatus').dataset.phase=state.connection?.phase||''
@@ -706,7 +717,7 @@ async function refresh(full=true){
   if(old.lines!==state.lines||old.items!==state.items)updateMeeting()
   else renderLevels()
   if(!$('levels')?.children.length&&Object.keys(state.levels).length)updateMeeting()
- }else if(['board','library','hub'].includes(page)&&(old.meetings!==state.meetings||old.reports!==state.reports||old.items!==state.items)){
+ }else if(['board','library','hub','agentCenter'].includes(page)&&(old.meetings!==state.meetings||old.reports!==state.reports||old.items!==state.items)){
   render()
  }
 }
@@ -961,6 +972,24 @@ async function harnessView(op='view',id,extra={}){
 }
 
 async function act(action,id,b){
+ if(action==='agentCenter')return go('agentCenter')
+ if(action==='agentRoom'||action==='agentMinutes'){
+  await go('meeting',id)
+  showPane('report')
+  if(action==='agentRoom')return harnessView()
+  return
+ }
+ if(action==='minimal30'&&!state.settings.minimal){
+  return popup('极简模式','<p>首页只留日程、任务进度和清单。Agent 自动整理、归档并跟进日程。</p><p>自动记录将使用麦克风与系统回放，已有触发规则保持不变。</p><div class="row">'+button('已获录音许可，开启自动记录','minimalOn','record','primary')+button('沿用现有录音设置','minimalOn','keep','soft')+'</div>')
+ }
+ if(action==='minimalOn'||action==='minimal30'){
+  if(page==='notes'&&dirty)await saveNote()
+  await json('minimal',{active:action==='minimalOn',record:id==='record'})
+  dialog.close()
+  await refresh()
+  return
+ }
+
  if(action==='noteTool22')return Array.from(document.querySelectorAll('.nbTop button')).find(el=>el.textContent.trim()===id)?.click()
  if(action==='audit30')return auditPanel30()
  if(action==='auditSettings'){dialog.close();await go('settings');return switchConfig('2')}

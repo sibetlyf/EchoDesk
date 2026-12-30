@@ -236,3 +236,30 @@ body{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;line-height:1
 .mdEcho .claimGroup>button[aria-expanded=true]::after{content:' −'}
 .mdEcho .claimGroup>button:hover,.mdEcho .claimRefs>button:hover{background:color-mix(in srgb,#9662ed 32%,transparent)}
 .mdEcho .claimGroup>button[aria-expanded=false]+.claimRefs{display:none}
+
+/* Minimal workspace shares the desktop colour and type tokens. */
+body.minimal30{background:var(--bg)}
+.leanHome,.agentDesk,.minimal30 .archive{max-width:1050px;margin:1.6rem auto}
+.leanHome{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;align-items:start}
+.leanHome>section,.leanArchive,.agentDesk{border:1px solid var(--stroke);background:var(--panel);border-radius:16px;padding:18px 22px;min-width:0}
+.leanHome>section:last-child{grid-column:1/-1}
+.leanHome header,.agentDesk header,.leanRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.leanHome header,.agentDesk header{margin:0 0 16px;padding:0}
+.leanHome h2,.agentDesk h1{color:var(--fg);font-size:1.12em;margin:0 auto 0 0}
+.leanHome svg,.agentDesk svg,.leanRow svg{width:16px;height:16px;vertical-align:middle;color:var(--ac)}
+.leanHome button:not(.soft),.leanRow button:not(.soft),button.leanRow{background:none;border:0;color:var(--fg);padding:6px;min-width:0;height:auto;white-space:normal;text-align:left}
+.leanHome button:hover,.leanRow button:hover,.leanHome [aria-pressed=true]{background:var(--hover);color:var(--ac)}
+.leanRow,button.leanRow{width:100%;min-height:49px;padding:6px 0;border-top:1px solid var(--stroke);flex-wrap:nowrap}
+.leanRow strong,.leanRow button[data-action=source],.leanRow button[data-action=agentMinutes]:first-child,.leanRow button[data-action=meeting],.leanRow button[data-action=openNote]{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.leanRow small,.leanRow time,.leanHome p,.leanCount small{color:var(--mut);font-size:.92em;font-weight:400}
+.leanRow time{font-variant-numeric:tabular-nums;margin-right:10px}
+.leanCount{font-size:1.65em}
+.leanCount small{font-size:.6em}
+.leanHome progress{display:block;accent-color:var(--ac);height:9px;margin:14px 0;width:100%}
+.agentDesk input{margin:0 0 12px;width:100%}
+.agentDesk .leanRow small{display:block}
+.minimal30 .noteCard18 span,.minimal30 .tips11,.minimal30 .guide12,.minimal30 .hero30{display:none}
+.minimal30 #noteList{display:flex;flex-direction:column;gap:4px}
+.minimal30 .noteCard18{min-height:0;height:auto;padding:10px;text-align:left}
+.minimal30 #toolbar strong{max-width:45vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1050px){.leanHome{grid-template-columns:minmax(0,1fr)}.agentDesk .leanRow{flex-wrap:wrap}}

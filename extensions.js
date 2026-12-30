@@ -2,7 +2,7 @@ import {renderCanvas,closeCanvas,markdown as viewMD} from './workspace.js'
 let api,trail=[],last='',returning=false,seen='',watchKey='',cache=null,clip='',requestId=0
 const $=id=>document.getElementById(id)
 const esc=x=>api.escapeText(x),b=(...x)=>api.button(...x)
-const names={hub:'首页',library:'会议库',calendar:'日程',video:'视频笔记',notes:'笔记与知识',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
+const names={agentCenter:'会议 Agent',hub:'首页',library:'会议库',calendar:'日程',video:'视频笔记',notes:'笔记与知识',board:'工作台',voice:'语音与声纹',settings:'设置',meeting:'会议',search:'跨会检索'}
 const stateMap={lobby:'已返回会议首页',live:'会中信号',running:'运行中',absent:'未运行',possible:'疑似通话',reconnect:'正在重连',ended:'会议结束',waiting:'等候准入'}
 const opt=(v,t,current)=>'<option value="'+esc(v)+'" '+(current===v?'selected':'')+'>'+esc(t)+'</option>'
 function appearance(){
@@ -29,13 +29,15 @@ export function extension(ctx){
  if(e.target.id==='ruleMode')$('autoTracks').hidden=e.target.value!=='auto'
  })
 }
-export function toolbar(page,m,s){
+export function toolbar(page,m,s=api.read().state){
  let key=page+'|'+(m?.id||'')
  if(page==='hub')trail=[]
  else if(last&&last!==key&&!returning)trail.push(last)
  last=key;returning=false
- document.body.classList.toggle('simple30',localStorage.echoMode==='simple')
- $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b('问回声','agentCenter','','soft')+'<button data-action="mode30" class="switch23" aria-label="切换简单或生动布局"><span>简单</span><span>生动</span></button>'+b('速记','capture19','','soft')+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
+ const minimal=!!s.settings.minimal
+ document.body.classList.toggle('minimal30',minimal)
+ document.body.classList.toggle('simple30',!minimal&&localStorage.echoMode==='simple')
+ $('toolbar').innerHTML=(page!=='hub'?b('←','back11','','link')+b('首页','hub','','link')+' / ':'')+'<strong>'+esc(m?.title||names[page])+'</strong><span class="fill11"></span>'+b(minimal?'退出极简':'极简','minimal30','',minimal?'soft':'link')+(minimal?'':b('搜索会议　Ctrl K','search')+b('智能画布','canvas',m?.id||'','soft')+b('问回声','agentCenter','','soft')+'<button data-action="mode30" class="switch23" aria-label="切换简单或生动布局"><span>简单</span><span>生动</span></button>'+b('速记','capture19','','soft'))+b('Aa '+(localStorage.echoSize||14),'appearance')+b(document.body.classList.contains('day')?'夜间':'日间','day11')
 }
 export function afterPage(page,m,s,markdown){
  if(page==='meeting'&&m){
@@ -62,7 +64,7 @@ async function checkCall(){
  lastCheck=Date.now()
  try{
   const list=await api.json('detections')
-  const next=list.find(x=>!dismissed.has(x.id)&&(!x.mid||x.mid!==api.read().mid))
+  const next=list.find(x=>!dismissed.has(x.id)&&(!x.mid||(!api.read().state.settings.minimal&&x.mid!==api.read().mid)))
   let box=$('activeCall')
   if(!next){box?.remove();return}
   if(box?.dataset.notice===next.id)return
@@ -99,7 +101,7 @@ export async function pulse(){
   if(banner.dataset.pending!==String(d.grant.pending)){banner.dataset.pending=String(d.grant.pending);banner.innerHTML=(d.grant.pending?'即将输出代答':'已授权本场一次代答')+b('立即取消','cancelOwn','','soft')}
  }else $('cancelBanner')?.remove()
  if(api.read().mid!==mid||d.mid!==mid||!$('pulse11'))return
- $('pulse11').textContent=d.waiting&&api.read().state.connection?.phase!=='gap'?'通话暂时中断，正在等待原会议恢复…':Object.values(d.recovering).join(' ')||(d.lag>1?'后台还有 '+d.lag+' 段音频正在识别':'')
+ $('pulse11').textContent=d.waiting&&api.read().state.connection?.phase!=='gap'?'通话暂时中断，正在等待原会议恢复…':Object.values(d.recovering).filter(x=>/失败|异常|错误/.test(x)).join(' ')
  }catch{}finally{busy=false}
 }
 async function detect(){
@@ -197,7 +199,7 @@ export async function extras(a,id,el){
  case 'back11':{
   const [k,v]=(trail.pop()||'hub|').split('|');returning=true;await api.go(k,v);break}
  case 'rail':localStorage.echoRail=document.body.classList.contains('rail')?'0':'1';appearance();break
- case 'mode30':localStorage.echoMode=document.body.classList.contains('simple30')?'vivid':'simple';toolbar(page,state.meetings.find(m=>m.id===mid));api.notify('已切换到'+(localStorage.echoMode==='simple'?'简单':'生动')+'模式');break
+ case 'mode30':localStorage.echoMode=document.body.classList.contains('simple30')?'vivid':'simple';toolbar(page,state.meetings.find(m=>m.id===mid));break
  case 'day11':localStorage.echoDay=document.body.classList.contains('day')?'0':'1';appearance();toolbar(page,state.meetings.find(m=>m.id===mid));break
  case 'appearance':api.popup('外观与字体','<h3>主题</h3>'+b('切换日间 / 夜间','day11')+'<h3>界面字号</h3><div class="row">'+[12,13,14,15,16,18].map(n=>b(n+' px','font11',n)).join('')+'</div>');break
  case 'font11':localStorage.echoSize=id;appearance();toolbar(page,state.meetings.find(m=>m.id===mid));$('dialog').close();break
@@ -379,9 +381,6 @@ export async function extras(a,id,el){
    else if($('preview')&&$('dialog').open){URL.revokeObjectURL($('preview').src);$('preview').dataset.id=resp.headers.get('X-Preview');$('preview').src=URL.createObjectURL(await resp.blob());$('preview').hidden=false;$('ownStatus').textContent=$('preview').dataset.id?'回听逐字匹配，请在会议静音时试听并核实':'仅供试听 · 云端不可用时改用 Windows 声音，或回听未通过，无法代答。请改用短句或重录参考声音。'}
   }catch(e){if($('ownStatus'))$('ownStatus').textContent=e.message}
   break}
- case 'agentCenter':{
-  const log=await json('activity')
-  api.popup('会议 Agent','<p>会后整理、提取待办、关联历史、归档至笔记</p>'+b('本人拟声与会中代答','coLive','','soft')+b('配置模型和自动化','settings')+'<h3>最近运行</h3>'+state.reports.slice(0,10).map(r=>'<p>'+b(state.meetings.find(m=>m.id===r.mid)?.title||'会议','meeting',r.mid,'link')+' · '+esc(r.phase)+'</p>').join('')+log.map(r=>'<p>'+esc(r.title+' · '+r.kind+' · '+r.summary)+'</p>').join(''));break}
  case 'starLine':await json('marks',{line:id});api.notify('已收藏发言');break
  case 'stars':case 'unstar':{
   const marks=await json('marks',a==='unstar'?{line:id,remove:true}:undefined)
@@ -476,11 +475,12 @@ document.addEventListener('keydown',e=>{
  }
 },true)
 function libraryRows(docs){
+ if(document.body.classList.contains('minimal30'))return docs.map(d=>'<article class="leanRow">'+b(d.title,'openNote',d.id,'link')+'<small>'+esc(d.kind)+'</small>'+(d.mid?b('会议','meeting',d.mid,'link'):'')+b('移出','forget12',d.id,'link')+'</article>').join('')
  return docs.map(d=>'<article class="kb12"><small>'+esc(d.kind)+' · K'+d.id+'</small><h3>'+esc(d.title)+'</h3><p>'+esc(d.excerpt)+'</p><div class="row">'+b('打开笔记','openNote',d.id,'soft')+(d.mid?b('回到会议','meeting',d.mid,'link'):'')+b('移出知识库','forget12',d.id,'link')+'</div></article>').join('')
 }
 async function kb12(){
  const x=await api.json('knowledge')
- api.popup('会议知识库','<p>自动归档的纪要和你主动加入的笔记。移出后保留原笔记。</p><div class="row"><input id="libraryAsk12" class="grow" placeholder="搜索已有资料或输入问题">'+b('查找依据','find12','','primary')+'</div><div id="libReply12"></div><div id="libList12">'+(libraryRows(x.items)||'<p>暂无资料。可以先打开一篇笔记，点击加入知识库。</p>')+'</div>'+b('前往笔记','notes'))
+ api.popup('会议知识库','<div class="row"><input id="libraryAsk12" class="grow" placeholder="搜索已有资料或输入问题">'+b('查找依据','find12','','primary')+'</div><div id="libReply12"></div><div id="libList12">'+(libraryRows(x.items)||'<p>暂无资料。可以先打开一篇笔记，点击加入知识库。</p>')+'</div>'+b('前往笔记','notes'))
 }
 function contextView(x){
  return '<h3>'+esc(x.title)+'</h3><h3>本次需要跟进</h3>'+(x.tasks.map(t=>'<p>'+esc([t.owner,t.text,t.due].filter(Boolean).join(' · '))+b('查原文','hit',t.m+':'+t.id,'link')+'</p>').join('')||'<small>未找到同主题的待处理事项。</small>')+
@@ -610,7 +610,7 @@ async function reviewUI(mid){
  const source=newer.length?newer:data.lines
  const names=[...new Set(source.map(v=>v.speaker).filter(Boolean))]
  const busy=r?.phase==='处理中'
- api.popup('全轨复核与认人','<div class="row between"><span class="tag">'+esc((r?.source||'本机')+' · '+(r?.phase||'尚未复核'))+'</span>'+b('刷新','review12',mid,'link')+'</div><p>'+esc(r?.detail||'会后按原始音轨做非流式转写，并在本机核对发言人。')+'</p>'+
+ api.popup('全轨复核与认人',b('刷新','review12',mid,'link')+(['中断','未采用','失败'].includes(r?.phase)?'<p role="alert">'+esc(r.detail)+'</p>':'')+
  (busy?'<progress max="100" value="'+r.progress+'"></progress>':'<div class="row">'+b(data.cloud?'云端非流式复核 · 上传录音':'本机重新复核','rerun12',mid,'soft')+(r?.phase==='待核对'&&newer.length?b('核对后采用候选稿','adopt12',mid,'primary'):'')+'</div>')+
  '<div class="row">'+names.slice(0,18).map(n=>'<small class="tag">'+esc(n)+' · '+source.filter(v=>v.speaker===n).length+' 段</small>').join('')+'</div>'+
  (!busy&&data.tracks.length?b('按说话人提取声纹','groupVoice','','soft'):'')+

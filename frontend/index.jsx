@@ -21,6 +21,7 @@ import {Home,Markdown} from './Desk'
 import VideoNotes from './VideoNotes'
 let videoApi,openSaved
 import {Navigation} from './Navigation'
+import {MinimalHome,AgentCenter} from './Minimal'
 import {Library} from './Library'
 export function navigation(page){
  mount('navigation',<Navigation page={page} notes={snapshotState?.notes||[]}/>)
@@ -35,7 +36,7 @@ function Calendar({calendar,jump}){
 }
 let calendar, lastJump, pageName, snapshotState
 function renderPage(){
- const ui=pageName==='video'?<VideoNotes state={snapshotState} api={videoApi} openSaved={openSaved}/>:pageName==='hub'?<Home api={videoApi} state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
+ const ui=pageName==='agentCenter'?<AgentCenter state={snapshotState}/>:pageName==='hub'&&snapshotState.settings.minimal?<MinimalHome calendar={calendar} state={snapshotState}/>:pageName==='video'?<VideoNotes state={snapshotState} api={videoApi} openSaved={openSaved}/>:pageName==='hub'?<Home api={videoApi} state={snapshotState} calendar={calendar}/>:pageName==='library'?<Library state={snapshotState}/>:null
  mount('reactPage',ui)
  document.getElementById('reactPage').hidden=!ui
  document.getElementById('legacy').hidden=!!ui

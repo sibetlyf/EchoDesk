@@ -2138,6 +2138,23 @@ def marks():
             else:c.execute("insert or ignore into marks values(?)",(key,))
         return jsonify(rows(c,'select l.id,l.m,l.speaker,l.start,l.text,m.title from marks k join lines l on l.id=k.line join meetings m on m.id=l.m order by k.rowid desc'))
 
+@app.post('/api/minimal')
+def minimal_profile():
+    active=request.json.get('active')
+    if type(active) is not bool:
+        raise ValueError('请选择界面模式')
+    record=request.json.get('record') is True
+    with watch.lock:
+        with db() as c:
+            c.execute('begin immediate')
+            c.execute('delete from minimal_profile')
+            if active:
+                c.execute('insert into minimal_profile values(1,?)',(record,))
+            if not engine.settings(c)['semantic']:
+                c.execute('delete from semantic_queue')
+        watch.generation+=1
+    return jsonify(active=active)
+
 @app.get('/api/activity')
 def activity():
     with db() as c:

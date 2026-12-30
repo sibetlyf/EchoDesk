@@ -154,6 +154,7 @@ class Life:
         return ''
 
 SCHEMA="""
+create table if not exists minimal_profile(id integer primary key check(id=1),record integer not null);
 create table if not exists triggers(key text primary key,name text, mode text, options text);
 create table if not exists observations(id integer primary key, mid text, kind text, detail text, at text default(datetime('now','localtime')));
 create table if not exists watch_settings(key text primary key, value text);
@@ -182,7 +183,13 @@ class Supervisor:
             c.execute('delete from observations where id < (select max(id)-1500 from observations)')
     def config(self):
         with self.db() as c:
-            return {r['key']:dict(r) for r in c.execute("select * from triggers")},int(c.execute("select value from watch_settings where key='grace'").fetchone()[0])
+            rules={r['key']:dict(r) for r in c.execute("select * from triggers")}
+            if c.execute('select 1 from minimal_profile where record=1').fetchone():
+                tracks=json.dumps({'mic':{'default':True},'system':{'default':True}})
+                for key,(name,*_) in APPS.items():
+                    # Explicit user choices always win, including ask and off.
+                    rules.setdefault(key,dict(key=key,name=name,mode='auto',options=tracks))
+            return rules,int(c.execute("select value from watch_settings where key='grace'").fetchone()[0])
     def set_rule(self,d):
         key=d.get('key',''); mode=d.get('mode','ask')
         if mode not in ('ask','auto','off','remove'):raise ValueError('请选择触发方式')
@@ -270,7 +277,6 @@ class Supervisor:
                         mid=self.begin(key,name,options)
                         self.bindings[key]=mid
                         self.log(mid,'start',name+' · 触发已授权的自动记录')
-                        self.notify('已开始记录 · '+name)
                     except Exception as exc:
                         self.log(None,'error',name+' · '+str(exc)[:140])
                         self.notify('未能自动记录，请检查设备')

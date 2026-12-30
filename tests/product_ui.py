@@ -108,7 +108,11 @@ with tempfile.TemporaryDirectory() as tmp:
     original=api('calendar')['events'][0]
     p.locator('#manual').fill('陈可：星河评审会改到下午四点。')
     action('append')
-    p.locator('#signalNotice button').filter(has_text='改期建议').wait_for()
+    mid=api('state')['meetings'][0]['id']
+    def proposed():
+     return any(s['kind']=='改期建议' for s in api('state?id='+mid)['signals'])
+    wait(proposed)
+    assert '改期建议' not in p.locator('#signalNotice').inner_text()
     action('allSignals')
     p.locator('.routeTabs13 button').filter(has_text='日程').click()
     p.locator('.routeCard').filter(has_text='改期建议').get_by_text('核对变更',exact=True).click()
@@ -118,7 +122,7 @@ with tempfile.TemporaryDirectory() as tmp:
     wait(lambda:api('calendar')['events'][0]['due'].endswith('16:00:00'))
     assert api('calendar')['events'][0]['id']==original['id']
     print('reschedule without duplicate PASS',flush=True)
-    p.locator('#signalNotice button').filter(has_text='改期建议').wait_for(state='hidden')
+    wait(lambda:not proposed())
     action('allSignals')
     p.get_by_text('查看日程',exact=True).first.click()
     p.locator('.agenda-entry').filter(has_text='星河评审会').first.wait_for()
@@ -139,7 +143,8 @@ with tempfile.TemporaryDirectory() as tmp:
     p.locator('#aliResult').set_input_files({'name':'fixture.json','mimeType':'application/json','buffer':json.dumps(test_result).encode()})
     p.locator('#readLines').get_by_text('云端编号 7',exact=False).first.wait_for(timeout=16000)
     snap('review-speaker');p.once('dialog',lambda d:d.accept());action('adopt12')
-    p.locator('#dialog').get_by_text('已采用',exact=False).first.wait_for()
+    wait(lambda:api('state?id='+api('state')['meetings'][0]['id'])['revision'][0]['phase']=='已采用')
+    p.locator('[data-action=adopt12]').wait_for(state='hidden')
     p.locator('summary').filter(has_text='纠正姓名').first.click()
     p.locator('#person12').fill('本机测试甲');action('fix12')
     wait(lambda:api('state?id='+api('state')['meetings'][0]['id'])['lines'][0]['speaker']=='本机测试甲')

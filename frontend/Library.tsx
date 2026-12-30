@@ -4,6 +4,7 @@ import {MeetingGrid} from './amurex/MeetingGrid'
 
 type Meeting = {id:string;title:string;created:string;status:string}
 type LibraryState = {
+  settings?:{minimal?:boolean}
   meetings: Meeting[]
   reports: {mid:string;body:string;nid?:number}[]
   notes: {meeting?:string;title:string}[]
@@ -29,5 +30,11 @@ export function Library({state:s}:{state:LibraryState}){
  return <div className="archive"><header><h1>会议库</h1><button className="primary" data-action="new">＋ 导入会议</button></header>
  <div className="archive-controls"><label><Search size={18}/><input aria-label="搜索会议" placeholder="搜索会议标题、日期和纪要" value={query} onChange={e=>setQuery(e.target.value)}/></label>
  <div>{['全部','进行中','已结束'].map(k=><button key={k} aria-pressed={k===filter} onClick={()=>setFilter(k)}>{k}</button>)}</div></div>
- {filtered.length?<MeetingGrid filteredTranscripts={filtered}/>:<p className="empty">{data.length?'没有匹配的会议':'还没有会议'}</p>}</div>
+  {filtered.length?s.settings?.minimal?<section className="leanArchive">{filtered.map(m=>
+   <article className="leanRow" key={m.id}>
+    <time>{m.date.slice(5)}　{m.time}</time>
+    <button data-action="meeting" data-id={m.id}><strong>{m.title}</strong></button>
+    {m.stored&&<small>已归档</small>}
+    {['已整理','已中断','准备中'].includes(m.status)&&<button data-action="libraryDelete" aria-label={'删除会议 '+m.title} data-id={m.id}>删除</button>}
+   </article>)}</section>:<MeetingGrid filteredTranscripts={filtered}/>:<p className="empty">{data.length?'没有匹配的会议':'还没有会议'}</p>}</div>
 }

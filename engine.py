@@ -58,6 +58,7 @@ def setup(c):
     cloud_audio.setup(c)
     c.executescript("""
     create table if not exists provisional_archive(id integer primary key references items(id) on delete cascade);
+    create table if not exists minimal_profile(id integer primary key check(id=1),record integer not null);
     create table if not exists preferences(id integer primary key,settings text,secret blob);
     create table if not exists notes(id integer primary key,title text,body text,meeting text references meetings on delete set null,version integer default 1,updated text default(datetime('now','localtime')));
     create table if not exists reports(mid text primary key references meetings on delete cascade,phase text,body text,stamp text);
@@ -73,18 +74,28 @@ def setup(c):
     """)
 
 
-def settings(c):
+AUTOMATED = dict(agent=True, autoProgress=True, autoTasks=True, suggestOnly=False,
+                 agendaCapture=True, recall=True, knowledge=True, archive=True,
+                 reviewAudio=True, diarize=True, planModel=True, semantic=True)
+
+def settings(c, *, base=False):
     row = c.execute("select * from preferences where id=1").fetchone()
     cfg = DEFAULTS.copy()
     if row:
         cfg.update(json.loads(row["settings"]))
         cfg["hasKey"] = bool(row["secret"])
         if not cfg['mic'] and not cfg['system']:cfg.update(mic='default',system='default')
+    if not base and c.execute("select 1 from minimal_profile").fetchone():
+        cfg.update(AUTOMATED)
+        cfg['semantic']=cfg['planModel']=cfg['provider']!='rules'
+        cfg['minimal']=True
     return cfg
 
 
 def configure(c, data, save):
-    old = settings(c)
+    old = settings(c,base=True)
+    if c.execute('select 1 from minimal_profile').fetchone():
+        data={k:v for k,v in data.items() if k not in AUTOMATED}
     cfg = {k: data.get(k, old[k]) for k in DEFAULTS}
     for key in ('suggestOnly','autoProgress','autoTasks'):
         if type(cfg[key]) is not bool:raise ValueError('审核策略需要开关值')
@@ -414,6 +425,14 @@ class Agent:
                         semantic_report.apply(c,mid,entries,cfg)
                         spec['analysis']=entries
                         briefcase.event(c,mid,'语义整理',f"{len(entries)} 条有据可查的结果")
+
+                    if cfg.get('minimal') and not c.execute(
+                        'select 1 from agent_pauses where mid=?',(mid,)).fetchone():
+                        # File imports and post-edit model drafts miss the live review pass.
+                        import radar
+                        for row in c.execute('''select id,speaker,text from lines where m=? and id in
+                                (select line from items where kind='待办' and state='待核对')''',(mid,)):
+                            radar.confirm_tasks(c,cfg,mid,row['id'],row['speaker'],row['text'])
 
                     spec['history']=[r['id'] for r in history]
                     c.execute('insert or replace into report_plan values(?,?,?)',(mid,json.dumps(spec,ensure_ascii=False),chosen))
