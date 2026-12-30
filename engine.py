@@ -353,7 +353,9 @@ class Agent:
             ):
                 return
             if manual and last and cfg['provider']=='rules':
-                minutes.editorial.refresh_drafts(c,mid)
+                prior=c.execute('select spec from report_plan where mid=?',(mid,)).fetchone()
+                if not prior or not json.loads(prior[0]).get('analysis'):
+                    minutes.editorial.refresh_drafts(c,mid)
             c.execute(
                 "insert or replace into reports values(?,?,?,?)",
                 (mid, "整理中", last["body"] if last else "", stamp),
@@ -401,6 +403,11 @@ class Agent:
                 body = ""
                 phase = "已整理"
                 entries=[]
+                if lines and cfg["provider"] == "rules":
+                    with self.db() as c:
+                        prior=c.execute('select spec from report_plan where mid=?',(mid,)).fetchone()
+                        if prior and json.loads(prior[0]).get('analysis'):
+                            raise ValueError('请配置文本模型后重新整理')
                 if lines and cfg["provider"] != "rules":
                     def current():
                         with self.db() as db:
@@ -410,9 +417,13 @@ class Agent:
             except Exception as exc:
                 with self.db() as c:
                     if not self.valid(c,mid,stamp,cfg):return
-                    briefcase.event(c,mid,'模型不可用，使用原文',str(exc)[:100])
+                    briefcase.event(c,mid,'模型整理失败',type(exc).__name__)
+                    old=c.execute('select body from reports where mid=?',(mid,)).fetchone()
+                    if old and old[0]:
+                        c.execute("update reports set phase='整理失败，已保留上一版' where mid=?",(mid,))
+                        return
                     lines=c.execute("select * from lines where m=? order by start,id",(mid,)).fetchall()
-                phase="已整理"
+                phase="模型整理失败，可重试"
                 body="";entries=[];history=[]
             with self.db() as c:
                 c.execute("begin immediate")
@@ -426,6 +437,9 @@ class Agent:
                         spec['analysis']=entries
                         briefcase.event(c,mid,'语义整理',f"{len(entries)} 条有据可查的结果")
 
+                    elif lines:
+                        import focus_items
+                        focus_items.compact_drafts(c,mid)
                     if cfg.get('minimal') and not c.execute(
                         'select 1 from agent_pauses where mid=?',(mid,)).fetchone():
                         # File imports and post-edit model drafts miss the live review pass.
@@ -434,6 +448,7 @@ class Agent:
                                 (select line from items where kind='待办' and state='待核对')''',(mid,)):
                             radar.confirm_tasks(c,cfg,mid,row['id'],row['speaker'],row['text'])
 
+                    spec['concise']=True
                     spec['history']=[r['id'] for r in history]
                     c.execute('insert or replace into report_plan values(?,?,?)',(mid,json.dumps(spec,ensure_ascii=False),chosen))
                     body,audit=minutes.assemble(c,mid,lines,spec,body,history)
@@ -450,7 +465,7 @@ class Agent:
                             c.execute("""insert or ignore into library(nid,kind) select p.nid,'会议纪要' from publications p join notes n on p.nid=n.id
                                 where p.mid=? and n.version=1 and not exists (select 1 from unlinked where nid=n.id)""",(mid,))
 
-                    if lines and cfg['agent'] and harness.enabled(c,mid,cfg):
+                    if phase=='已整理' and lines and cfg['agent'] and harness.enabled(c,mid,cfg):
                         harness.submit(c,mid,cfg,'post')
 
     def refresh_tasks(self,c,mid):

@@ -16,6 +16,7 @@ export function MeetingHeader({m,links,audio,starting,disconnected}){
                   </span>
  <span>{m.status}</span></div></div>
  <div className="row">
+ <button data-action="exportText">导出逐字稿</button>
  <button data-action="voiceHub" className="soft">声纹识别与保存</button>
  <button data-action="audit30" className="soft">审核记录</button>
  {['准备中','录制中','已暂停'].includes(m.status)&&<button data-action="clip30">音频片段</button>}

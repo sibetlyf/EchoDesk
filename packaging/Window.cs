@@ -63,6 +63,22 @@ class Window : Form {
      Bounds=saved;WindowState=previous;
     }
    };
+   core.DownloadStarting+=(o,e)=>{
+    if(!e.DownloadOperation.Uri.StartsWith("blob:"+url+"/",StringComparison.OrdinalIgnoreCase))return;
+    string file=Path.GetFileName(e.ResultFilePath);
+    string ext=Path.GetExtension(file).ToLowerInvariant();
+    if(ext!=".srt"&&ext!=".md"&&ext!=".txt")return;
+    var deferral=e.GetDeferral();
+    BeginInvoke(new Action(()=>{
+     try{
+      using(var dialog=new SaveFileDialog{FileName=file,DefaultExt=ext.Substring(1),OverwritePrompt=true}){
+       if(dialog.ShowDialog(this)==DialogResult.OK)e.ResultFilePath=dialog.FileName;
+       else e.Cancel=true;
+      }
+     }catch{e.Cancel=true;}
+     finally{deferral.Complete();}
+    }));
+   };
    core.NavigationStarting+=(o,e)=>{
     if(!e.Uri.StartsWith(url+"/",StringComparison.OrdinalIgnoreCase))e.Cancel=true;
    };

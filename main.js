@@ -445,6 +445,7 @@ function roomPanel(){
  const missing=tasks.filter(t=>!t.due||!t.owner)
  const prompts=state.settings.minimal?'':missing.slice(0,3).map(i=>'<p>'+escapeText(i.text)+'<br><small>待补充 '+[!i.owner?'负责人':'',!i.due?'期限':''].filter(Boolean).join('、')+'</small> '+button('补充','edit',i.id,'link')+button('核对上下文','checkContext',i.id,'link')+'</p>').join('')
  return '<div data-pane="report" class="panel agent"><div class="row between"><h2>会议 Agent</h2>'+button("代答与建议","coLive",mid,"soft")+button(state.paused?'恢复整理':'暂停整理','agentControl','','link')+'</div><p class="muted">'+escapeText(state.settings.goal)+'</p>'+
+ (report?.phase.includes('失败')?'<p role="alert" class="warn">'+escapeText(report.phase)+' · 请检查文本模型设置后重新整理。</p>':'')+
  (state.paused?'已暂停自动整理':prompts)+
  signalView()+ (latest&&!state.paused?replyCard(latest,mid):'')+
  (!state.paused&&state.settings.agent&&!report&&brief?'<div class="brief">'+brief+'</div>':'')+
@@ -773,21 +774,28 @@ function searchBox(){
 function edit(item){
  popup('核对'+item.kind,'<form id="item"><textarea name="text">'+escapeText(item.text)+'</textarea><label>负责人<input name="owner" value="'+escapeText(item.owner)+'"></label><label>期限<input name="due" value="'+escapeText(item.due)+'"></label></form><div class="row">'+button('确认保存','save',item.id,'primary')+button('忽略','ignore',item.id)+'</div>')
 }
-function exportMeeting(){
- const m=current()
- const lines=['# '+m.title,m.created,state.reports.find(r=>r.mid===mid&&r.phase==='已整理')?.body||'']
- for(const kind of kinds){
-  lines.push('','## '+kind)
-  for(const i of state.items.filter(i=>i.m===mid&&i.kind===kind&&['已确认','已完成'].includes(i.state))){
-   lines.push('- '+[i.text,i.owner,i.due,i.state,i.track==='text'?'原文 #'+i.line:clock(i.start)].filter(Boolean).join(' · '))
+async function exportMeeting(format='report'){
+ const m=current(),room=mid
+ const fmt=format==='report'?'md':format
+ const report=state.reports.find(r=>r.mid===room)?.body
+ const data=await json('meeting/'+room+'/transcript',{format:fmt})
+ const sections=['# '+m.title,m.created,report||'']
+ if(format==='report'){
+  for(const kind of kinds){
+   const confirmed=state.items.filter(i=>i.m===room&&i.kind===kind&&['已确认','已完成'].includes(i.state))
+   if(confirmed.length)sections.push('## 已审核 · '+kind,...confirmed.map(i=>'- '+[i.text,i.owner,i.due,i.state,i.track==='text'?'原文 #'+i.line:clock(i.start)].filter(Boolean).join(' · ')))
   }
+  sections.push('## 逐字稿')
  }
- lines.push('','## 逐字稿',...state.lines.map(l=>(l.track==='text'?'#'+l.id:clock(l.start))+' '+(l.speaker||l.track)+' · '+l.text))
+ const text=format==='report'?[...sections,data.text].join('\n\n'):data.text
  const link=document.createElement('a')
- link.download=m.title+'.md'
- link.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/markdown'}))
+ link.download=(m.title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,100)||'会议')+(format==='report'?' · 纪要':' · 逐字稿')+'.'+fmt
+ link.href=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/plain;charset=utf-8'}))
+ document.body.appendChild(link)
  link.click()
- setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+ link.remove()
+ if(dialog.open)dialog.close()
+ setTimeout(()=>URL.revokeObjectURL(link.href),60000)
 }
 async function speakerGroups(){
  const room=mid
@@ -1148,6 +1156,8 @@ async function act(action,id,b){
   await refresh()
   return notify('已匹配 '+result.count+' / '+result.total+' 段')
  }
+ if(action==='exportText')return popup('导出完整逐字稿','<p>保留发言人和录音时间。纯文字发言保留原文编号。</p><div class="row">'+button('文本 TXT','transcriptFile','txt','primary')+button('Markdown','transcriptFile','md')+button('字幕 SRT','transcriptFile','srt')+'</div>')
+ if(action==='transcriptFile')return exportMeeting(id)
  if(action==='export')return exportMeeting()
  if(action==='checkContext'){
   showPane('questions')
@@ -1351,7 +1361,7 @@ async function auditPanel30(op='view',extra={},tab='审核'){
    '术语':data.fixes.map(x=>card('原话保留',x.corrected,x.text,time(x))),
    '执行历史':data.log.map(x=>card(x.created,x.step,x.detail))
   }
-  root.innerHTML='<div class="row"><strong>'+(!policy.agent||state.paused?'已暂停':policy.suggestOnly?'仅建议':'自动审核')+'</strong>'+button('审核设置','auditSettings','','link')+local('重新审核','review')+local('重新分析','again')+button('自主规划','agentFlow','','soft')+'</div><p role="status">'+esc(data.message||'重新审核沿用已有提取结果。重新分析会按当前模型重新整理。')+'</p><div class="tabs30">'+Object.keys(sections).map(k=>local(k+' '+sections[k].length,'tab',k)).join('')+'</div><div class="auditGrid"></div>'
+  root.innerHTML='<div class="row"><strong>'+(!policy.agent||state.paused?'已暂停':policy.suggestOnly?'仅建议':'自动审核')+'</strong>'+button('审核设置','auditSettings','','link')+local('重新审核','review')+local('重新分析','again')+button('自主规划','agentFlow','','soft')+'</div><p role="status">'+esc(data.message||'重新审核沿用已有提取结果。重新分析会按当前模型重新整理。')+'</p><div class="tabs30">'+Object.keys(sections).map(k=>local(k==='执行历史'?'处理日志':k+' '+sections[k].length,'tab',k)).join('')+'</div><div class="auditGrid"></div>'
   const render=k=>{
    tab=k
    root.querySelectorAll('.tabs30 button').forEach(b=>b.setAttribute('aria-pressed',String(b.value===k)))

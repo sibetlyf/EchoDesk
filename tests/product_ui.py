@@ -135,6 +135,10 @@ with tempfile.TemporaryDirectory() as tmp:
     go('hub');action('new');p.locator('#mode').select_option('file')
     p.locator('#file input').set_input_files(str(sample))
     action('create');p.locator('#meeting-header [data-action=review12]').wait_for(timeout=25000)
+    with p.expect_download() as srt:
+     action('exportText')
+     p.locator('[data-action=transcriptFile][data-id=srt]').click()
+    assert ' --> ' in Path(srt.value.path()).read_text('utf-8-sig')
     action('review12');action('rerun12')
     wait(lambda:api('state')['meetings'][0]['status']=='已整理')
     p.locator('#readModes').get_by_text('最初原稿',exact=False).first.wait_for()
@@ -167,6 +171,18 @@ with tempfile.TemporaryDirectory() as tmp:
     api('room/'+target+'/line',dict(text='郑青：这是增量测试结尾'))
     p.get_by_text('这是增量测试结尾',exact=True).wait_for()
     assert p.locator('#lines .line').count()==120
+    for fmt in ['txt','md','report']:
+     if fmt=='report':
+      action('stop')
+      p.locator('#meeting-header [data-action=export]').wait_for(timeout=25000)
+     with p.expect_download() as download:
+      if fmt=='report':action('export')
+      else:
+       action('exportText')
+       p.locator(f'[data-action=transcriptFile][data-id="{fmt}"]').click()
+     raw=Path(download.value.path()).read_text('utf-8-sig')
+     assert '校验第0000段录音' in raw and '校验第3599段录音' in raw and '这是增量测试结尾' in raw
+     assert raw.count('段录音')==3600
     print('3600 rows append to UI seconds',round(took,2),'search + paging + delta PASS',flush=True)
     assert not errors,errors
    except Exception:

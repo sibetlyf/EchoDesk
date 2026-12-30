@@ -129,3 +129,39 @@ def mark(rows):
     chosen={i['id'] for i in select(rows)}
     for r in rows:r['focus']=r['id'] in chosen
     return rows
+
+
+def actionable_risk(text):
+    return any(re.search('阻塞|受阻|异常|故障|延期|无法|失败|缺少|未完成|未解决|尚未|待确认|待定|未通过|不确定|风险|问题|隐患|错误|撤回|取消|否决|未决定',t)
+               and not re.search('(?:没(?:有|啥|什么)?|不存在|无)(?:任何|其他|什么|明显|大)?(?:问题|风险)|(?:问题|风险).*(?:已解决|已修复|已解除)|(?:还有|有无|有没有|有什么|其他).{0,6}问题(?:吗|么|呢|没|没有|$)',t)
+               for t in re.split('[。；，,!?！？]',text))
+
+
+def compact_drafts(c,mid):
+    # Only unlinked automatic drafts are eligible for reversible archival.
+    import editorial
+    rows=list(c.execute('''select i.*,l.start,l.text original from items i join lines l on l.id=i.line
+        where l.m=? and i.state='待核对' and not exists(select 1 from human_items h where h.id=i.id)
+        and not exists(select 1 from signal_cards s where s.target=i.id)''',(mid,)))
+    candidates=[]
+    for item in map(dict,rows):
+        text=item['text']
+        if item['kind']=='风险与未决' and not actionable_risk(text):
+            continue
+        if item['kind']=='待办':
+            if editorial.filler_owner(item['owner']) or re.match('^(我|你|他|她|咱|这|那|它)',item['owner'] or ''):
+                item['owner']=''
+            if not editorial.valid_due(item['due'],item['original']):
+                item['due']=''
+            c.execute('update items set owner=?,due=? where id=?',(item['owner'],item['due'],item['id']))
+            explicit=re.search('负责|承诺|记得|提醒|务必|待办|我来|我会|我将|必须|请.{0,8}(?:提交|发送|处理|安排|确认|跟进|整理)',item['original'])
+            if not explicit and (not (item['due'] or item['owner']) or len(text)>65 or
+                    re.search('比如|举例|如果|假设|我觉得|[?？]',text)):
+                continue
+        candidates.append(item)
+    keep={r['id'] for r in select(candidates)}
+    keep.update(r['id'] for r in candidates if r['kind']=='待办' and
+                (r['due'] or re.search('负责|承诺|提醒|务必',r['text'])))
+    hidden=[(r['id'],) for r in rows if r['id'] not in keep and not r['evidence']]
+    c.executemany('insert or ignore into provisional_archive values(?)',hidden)
+    c.executemany("update items set state='已忽略' where id=?",hidden)

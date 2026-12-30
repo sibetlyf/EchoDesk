@@ -1619,6 +1619,13 @@ def document_read():
     except Exception as exc:raise ValueError('无法读取文档，请检查格式、加密状态或另存为新版格式') from exc
     return jsonify(title=Path(f.filename).stem[:150],body=body,stats=stats)
 
+@app.post('/api/meeting/<mid>/transcript')
+def transcript_download(mid):
+    import transcript_export
+    with db() as c:
+        return jsonify(text=transcript_export.render(c,mid,request.json.get('format')))
+
+
 @app.post('/api/document/export')
 def document_export():
     import office

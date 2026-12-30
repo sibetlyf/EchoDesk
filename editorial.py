@@ -6,8 +6,16 @@ LEAD = re.compile(r'^(?:(?:然后呢?|呃+|嗯+|额+(?=[，,])|还有(?=这|那|
 PLAN = re.compile(r'^(明天|今天|后天|下周[一二三四五六日]?|本周)的(?:工作|安排|任务)(?:大概|主要)?(?:就是|是)[，,\s]*(.*)')
 PROTECTED = re.compile(r'[a-zA-Z0-9_.%]+|[零一二三四五六七八九十百千万亿两]+|明天|今天|后天|周|上午|下午|不|未|无|否|没|取消|暂停|撤回|拒绝|待定|建议|希望|可能|考虑|拟|预计|计划|如果|除非|决定|确认|同意|完成|通过|已|将|[？?]')
 
+def valid_due(due,text):
+    if not due:
+        return True
+    # A duration or degree modifier isn't a wall-clock reading.
+    if re.fullmatch(r'[一1]点',due) and re.search(r'[一1]点(?:儿|点|时间|空|东西|问题|想法|建议|细节|意见|变化|精力|钱)',text):
+        return False
+    return True
+
 def filler_owner(name):
-    return name in ('然后','然后呃','还有','就是','那个','这个','所以','另外','明天上午','明天下午')
+    return name in ('我','你','我们','咱们','你们','大家','他们','他','她','然后','然后呃','还有','就是','那个','这个','所以','另外','明天上午','明天下午')
 
 def clean(text):
     s = LEAD.sub('', text.strip())

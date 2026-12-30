@@ -2,10 +2,21 @@
 import base64,io,time,uuid
 from urllib.parse import urlsplit
 import requests,soundfile as sf
+import numpy as np
 import speech_wire as wire
 
 def request(method,url,**kwargs):
-    r=requests.request(method,url,timeout=(6,120),allow_redirects=False,**kwargs)
+    # Only GETs are safe to retry. A submitted job may already be billable.
+    for attempt in range(3):
+        try:
+            r=requests.request(method,url,timeout=(6,120),allow_redirects=False,**kwargs)
+            if method!='GET' or r.status_code not in (429,502,503,504) or attempt==2:
+                break
+            r.close()
+        except (requests.Timeout,requests.ConnectionError):
+            if method!='GET' or attempt==2:
+                raise
+        time.sleep(1<<attempt)
     if r.status_code!=200:raise ValueError('录音复核 HTTP '+str(r.status_code))
     return r
 
@@ -59,6 +70,28 @@ def volc(wav,cfg,check):
     return [dict(begin_time=u['start_time'],end_time=u['end_time'],text=u['text'],
         speaker_id=u.get('speaker_id',u.get('additions',{}).get('speaker'))) for u in result.json()['result']['utterances']]
 
+MAX_FRAMES = 16000*60*20
+
+def blocks(f):
+    # Split in a low-energy 200 ms window near the boundary. Re-read the
+    # remaining tail so every PCM sample belongs to exactly one job.
+    while f.tell()<len(f):
+        base=f.tell()
+        block=f.read(MAX_FRAMES,dtype='int16')
+        if f.tell()<len(f):
+            width=3200
+            count=min(40,len(block)//width//2)
+            if count:
+                tail=block[-width*count:].astype(np.float32).reshape(count,width)
+                energy=np.mean(tail*tail,axis=1)
+                index=count-1-int(np.argmin(energy[::-1]))
+                cut=len(block)-width*(count-index)+width//2
+                if energy[index] < max(128**2,0.15*np.median(energy)):
+                    block=block[:cut]
+                    f.seek(base+cut)
+        yield base,block
+
+
 def full(path,cfg,check=lambda:None):
     if not (cfg.get('cloudReview') and cfg.get('cloudAudio') and cfg.get('audioConsent')):
         raise ValueError('未开启云端录音复核')
@@ -68,20 +101,17 @@ def full(path,cfg,check=lambda:None):
     with sf.SoundFile(path) as f:
         if f.channels!=1 or f.samplerate!=16000:raise ValueError('复核音轨格式不符')
         # Bound request memory. Full coverage, no voice-activity trimming.
-        limit=16000*60*20
-        while f.tell()<len(f):
+        for job,(base,block) in enumerate(blocks(f)):
             check()
-            base=f.tell()
-            block=f.read(limit,dtype='int16')
             wav=io.BytesIO()
             sf.write(wav,block,16000,format='WAV',subtype='PCM_16')
             for item in send(wav.getvalue(),cfg,check):
                 row=dict(item)
                 for k in ('begin_time','end_time'):row[k]=int(row[k])+base//16
-                if row.get('speaker_id') is not None and len(f)>limit:
+                if row.get('speaker_id') is not None and len(f)>MAX_FRAMES:
                     # File speaker IDs are scoped to one job, not identities.
                     label=str(row['speaker_id'])
                     if not label.isdigit() or int(label)>999:raise ValueError('说话人编号无效')
-                    row['speaker_id']=base//limit*1000+int(label)
+                    row['speaker_id']=job*1000+int(label)
                 rows.append(row)
     return {'transcripts':[{'sentences':rows}]}

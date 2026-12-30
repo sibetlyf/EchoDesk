@@ -258,6 +258,8 @@ def assemble(c,mid,lines,cfg,draft,history):
         return '\n'.join(lines)
     def quote(i):
         l=ids[i];selected.add(i)
+        if cfg.get('concise') and i not in claims:
+            return f"- [{i}] {plain(summary(i))}"
         if i in claims:
             return f"- [{i}] {plain(claims[i])}"
         return f"- [{i}] {plain(l['speaker']) or '发言人'} · {plain(summary(i))}"
@@ -313,7 +315,13 @@ def assemble(c,mid,lines,cfg,draft,history):
                 return render(title,[e['refs'][0] for e in points],point_text=iter(e['title'] for e in points))
             votes=[index[i] for i in proposed if i in index]
             noise={n for n,t in enumerate(texts) if not editorial.useful(t)}
+            if cfg.get('concise'):
+                noise.update(n for n,t in enumerate(texts) if len(editorial.clean(t))<7 or
+                             re.search(r'[?？]|(?:吗|呢|吧|那个|这个|就是|然后|或者是|呃|嗯|可能是|涉及的|的这个)[。！]*$',t)
+                             or len(re.findall('那个|这个|就是|然后|可能|呃|嗯',t))>=3)
             highlights=[all_ids[i] for i in digest.highlights(texts,10 if len(texts)>=40 else 6,votes,noise)]
+            if cfg.get('concise'):
+                highlights=[i for i in highlights if index[i] not in noise][:5]
             keep=highlights if re.search(r'重点|要点|内容|摘要|概述|议题|背景|讨论|总结',title) else [i for i in ordered if terms(title)&terms(ids[i]['text'])]
             layout=render(title,keep)
             if layout:return layout
@@ -334,7 +342,7 @@ def assemble(c,mid,lines,cfg,draft,history):
                     selected.add(t['ref']);results.append(f"- [{t['ref']}] 缺少{missing}")
         return '\n'.join(results) or '无明确记录。'
     body='\n\n'.join('## '+title+'\n\n'+block(title) for title in titles)
-    if history and cfg['format']!='custom' and not any('历史' in t for t in titles):
+    if history and not cfg.get('concise') and cfg['format']!='custom' and not any('历史' in t for t in titles):
         body+='\n\n**历史参考 · 非本场决议**\n\n'+references(history).replace('\n','\n\n')
     audit={'headings':titles,'taskCount':total_actions,'shownTasks':len(actions),'progressCount':sum(bool(r['progress']) for r in actions),'total':len(lines),'quoted':sorted(selected),'badRefs':len(set(proposed)-set(ids)),
            'unresolved':sum(t['kind']=='待办' and not(t['owner'] and t['due']) for t in tasks),

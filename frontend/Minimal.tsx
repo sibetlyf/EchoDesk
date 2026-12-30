@@ -57,7 +57,7 @@ export function AgentCenter({state}:{state:State}){
    const r=reports.get(m.id)
    return <article className="leanRow" key={m.id}>
     <button data-action="agentMinutes" data-id={m.id}><strong>{m.title}</strong><small>{m.created.slice(0,16)}</small></button>
-    {r?.phase.includes('失败')&&<span role="alert">{r.body}</span>}
+    {r?.phase.includes('失败')&&<span role="alert">{r.phase}</span>}
     <button data-action="agentMinutes" data-id={m.id}>{r?'查看纪要':'打开会议'}</button>
     <button className="soft" data-action="agentRoom" data-id={m.id}>交给 Agent <ChevronRight/></button>
    </article>
